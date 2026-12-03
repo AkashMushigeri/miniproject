@@ -1,0 +1,209 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #0F2A3D;
+  --paper: #F4F7F9;
+  --surface: #FFFFFF;
+  --line: #D5E0E7;
+  --muted: #4B6577;
+  --teal: #0E7C86;
+  --teal-dark: #0B656D;
+  --teal-tint: #E2F0F2;
+  --green: #1F9D6B;
+  --green-tint: #E3F4EC;
+  --amber: #E0A100;
+  --amber-tint: #FFF3D1;
+  --amber-dark: #8A6400;
+  --red: #D6453D;
+  --red-tint: #FBE6E4;
+  --sidebar-text: #EAF2F6;
+  --sidebar-muted: #9FB8C8;
+  --grid: #E1E9EE;
+  --focus-dark: #8ED9E0;
+}
+
+html {
+  overflow-x: clip;
+  scroll-behavior: smooth;
+}
+
+html, body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Public Sans", system-ui, -apple-system, sans-serif;
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+body {
+  min-width: 0;
+}
+
+.font-serif-display {
+  font-family: "Newsreader", Georgia, serif;
+}
+
+/* Responsive page/section titles: 30px on 375px, 38px on desktop */
+.page-title {
+  font-size: clamp(30px, 6vw, 38px);
+  line-height: 1.15;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+.section-title {
+  font-size: clamp(20px, 4vw, 24px);
+  line-height: 1.25;
+  font-weight: 500;
+  overflow-wrap: break-word;
+}
+
+::selection {
+  background: var(--teal-tint);
+}
+
+/* Visible keyboard focus — high contrast on light surfaces */
+*:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* High-contrast focus on dark sidebar / top bar */
+aside *:focus-visible,
+.mobile-bar *:focus-visible,
+.mobile-panel *:focus-visible {
+  outline-color: var(--focus-dark);
+  outline-width: 2px;
+}
+
+/* Skip link */
+.skip-link {
+  position: fixed;
+  top: -60px;
+  left: 12px;
+  z-index: 100;
+  background: var(--ink);
+  color: #fff;
+  padding: 12px 18px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: top 150ms ease;
+}
+.skip-link:focus {
+  top: 12px;
+  color: #fff;
+  outline: 2px solid var(--focus-dark);
+}
+
+/* Screen-reader only */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Minimum 44px touch targets for interactive elements */
+button,
+select,
+input[type="text"],
+input[type="number"],
+textarea,
+summary {
+  touch-action: manipulation;
+}
+button {
+  min-height: 44px;
+}
+button:has(svg:only-child) {
+  min-width: 44px;
+}
+select,
+input[type="text"],
+input[type="number"] {
+  min-height: 44px;
+}
+details > summary {
+  list-style: none;
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
+details > summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Scrollable table regions: visible focus + keyboard scroll */
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  max-width: 100%;
+}
+.table-scroll:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
+}
+
+/* Gauge never overflows narrow cards */
+.gauge-wrap {
+  max-width: 100%;
+}
+.gauge-wrap svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* slim scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+/* Reduced motion: kill smooth scroll + decorative motion */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* recharts tweaks */
+.recharts-cartesian-axis-tick text {
+  font-size: 12px;
+  fill: var(--muted);
+  font-family: "Public Sans", system-ui, sans-serif;
+}
+.recharts-tooltip-wrapper {
+  outline: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .recharts-wrapper * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
