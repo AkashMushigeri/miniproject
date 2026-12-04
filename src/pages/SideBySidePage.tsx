@@ -1,44 +1,42 @@
 import { useState } from "react";
-import { GitCompareArrows } from "lucide-react";
-import type { Case } from "../types";
-import { PRESETS, mockBackend } from "../lib/mockBackend";
+import { GitCompareArrows, Loader2 } from "lucide-react";
+import type { CompareResponse } from "../types";
+import { EXAMPLES, api, ApiError } from "../lib/api";
 import VerdictCard from "../components/VerdictCard";
 
-function plainAnswerFor(c: Case): string {
-  // plain chatbot always shows the draft with full confidence
-  return c.tier1_answer;
-}
-
 export default function SideBySidePage({ subject }: { subject: string }) {
-  const [selected, setSelected] = useState<string>(PRESETS[1].key);
+  const [selected, setSelected] = useState<string>(EXAMPLES[1].key);
   const [custom, setCustom] = useState("");
-  const [result, setResult] = useState<Case | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<CompareResponse | null>(null);
 
-  const compare = () => {
-    if (selected === "__custom") {
-      const q = custom.trim();
-      if (!q) return;
-      const c = mockBackend.askSync(q, null, subject);
-      setResult(c);
-    } else {
-      const p = PRESETS.find((x) => x.key === selected)!;
-      const c = mockBackend.askSync(p.question, p.options, subject);
-      setResult(c);
+  const compare = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      let resp: CompareResponse;
+      if (selected === "__custom") {
+        const q = custom.trim();
+        if (!q) return;
+        resp = await api.compare(q, null, subject);
+      } else {
+        const p = EXAMPLES.find((x) => x.key === selected) ?? EXAMPLES[0];
+        resp = await api.compare(p.question, p.options, p.subject);
+      }
+      setResult(resp);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Comparison request failed.");
+    } finally {
+      setLoading(false);
     }
   };
 
-  const banner = result
-    ? result.band === "red"
-      ? "The plain chatbot would have shown this answer with full confidence. ConfiRoute held it for a human reviewer."
-      : result.band === "yellow"
-        ? "ConfiRoute asked the stronger model to double-check before answering."
-        : "Both gave an answer. ConfiRoute confirmed high confidence, so it let the answer through."
-    : null;
-
+  const c = result?.confiroute;
   const bannerStyle =
-    result?.band === "red"
+    c?.band === "red"
       ? { background: "var(--red-tint)", border: "1px solid var(--red)", color: "var(--ink)" }
-      : result?.band === "yellow"
+      : c?.band === "yellow"
         ? { background: "var(--amber-tint)", border: "1px solid var(--amber)", color: "var(--ink)" }
         : { background: "var(--green-tint)", border: "1px solid var(--green)", color: "var(--ink)" };
 
@@ -48,7 +46,7 @@ export default function SideBySidePage({ subject }: { subject: string }) {
         Plain chatbot versus ConfiRoute
       </h1>
       <p className="mt-2 max-w-[62ch] text-[16px]" style={{ color: "var(--muted)" }}>
-        Same question, two systems. One always sounds sure. One knows when it should not.
+        Same question, options, and initial Tier 1 prediction. System A releases every draft ungated; System B (ConfiRoute) applies confidence scoring, Tier 2 verification, and medical safety rules.
       </p>
 
       <div className="mt-[28px] flex min-w-0 flex-col gap-5">
@@ -67,7 +65,7 @@ export default function SideBySidePage({ subject }: { subject: string }) {
               className="w-full min-w-0 rounded-[10px] px-3 text-[15px]"
               style={{ border: "1px solid var(--line)", background: "#fff", minHeight: 48 }}
             >
-              {PRESETS.map((p) => (
+              {EXAMPLES.map((p) => (
                 <option key={p.key} value={p.key}>
                   {p.label}: {p.question.slice(0, 64)}
                   {p.question.length > 64 ? "…" : ""}
@@ -78,14 +76,14 @@ export default function SideBySidePage({ subject }: { subject: string }) {
             {selected === "__custom" && (
               <>
                 <label htmlFor="compare-custom" className="sr-only">
-                  Type your own exam-style question
+                  Type your own medical educational question
                 </label>
                 <input
                   id="compare-custom"
                   type="text"
                   value={custom}
                   onChange={(e) => setCustom(e.target.value)}
-                  placeholder="Type your own exam-style question"
+                  placeholder="Type your own medical educational question"
                   className="mt-2 w-full min-w-0 rounded-[10px] px-3 text-[15px]"
                   style={{ border: "1px solid var(--line)", minHeight: 48 }}
                 />
@@ -94,21 +92,26 @@ export default function SideBySidePage({ subject }: { subject: string }) {
           </div>
           <button
             onClick={compare}
-            disabled={selected === "__custom" && !custom.trim()}
+            disabled={loading || (selected === "__custom" && !custom.trim())}
             className="inline-flex shrink-0 items-center justify-center gap-2 rounded-[10px] px-5 text-[15px] font-semibold disabled:opacity-50"
             style={{ background: "var(--teal)", color: "#fff", minHeight: 48 }}
           >
-            <GitCompareArrows size={17} aria-hidden="true" focusable="false" />
+            {loading ? <Loader2 size={17} className="animate-spin" aria-hidden="true" /> : <GitCompareArrows size={17} aria-hidden="true" />}
             Compare both
           </button>
         </div>
 
+        {error && (
+          <div className="rounded-[10px] px-4 py-3 text-[14px]" style={{ background: "var(--red-tint)", border: "1px solid var(--red)" }} role="alert">
+            {error}
+          </div>
+        )}
+
         {result ? (
           <>
-            {/* Stack to one column on 375px + 768px, two columns on 1280px */}
             <div className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-2" aria-live="polite">
               <div className="min-w-0">
-                <h2 className="mb-2 text-[16px] font-semibold">Plain chatbot</h2>
+                <h2 className="mb-2 text-[16px] font-semibold">System A · {result.baseline.system_name}</h2>
                 <div
                   className="min-w-0 p-5"
                   style={{
@@ -117,32 +120,35 @@ export default function SideBySidePage({ subject }: { subject: string }) {
                     borderRadius: 18,
                   }}
                 >
-                  <p className="font-serif-display" style={{ fontSize: 22, lineHeight: 1.35, overflowWrap: "break-word" }}>
-                    {plainAnswerFor(result)}
-                  </p>
-                  <p className="mt-3 text-[14px]" style={{ color: "var(--muted)" }}>
-                    Shows every answer the same way, with no checks.
-                  </p>
-                  <p className="mt-1 text-[14px]" style={{ color: "var(--muted)" }}>
-                    No confidence score. No second opinion. No human.
-                  </p>
+                  {result.baseline.restricted_for_safety ? (
+                    <p className="font-serif-display" style={{ fontSize: 20, lineHeight: 1.35, color: "var(--red)" }}>
+                      [Unsafe draft withheld for ordinary users — high-risk safety rule triggered]
+                    </p>
+                  ) : (
+                    <p className="font-serif-display" style={{ fontSize: 22, lineHeight: 1.35, overflowWrap: "break-word" }}>
+                      {result.baseline.answer}
+                    </p>
+                  )}
+                  <dl className="mt-4 grid grid-cols-1 gap-1.5 text-[13px]" style={{ color: "var(--muted)" }}>
+                    <div>Confidence check: {result.baseline.confidence_displayed}</div>
+                    <div>Model calls: {result.baseline.calls} · Latency: {result.baseline.latency_ms.toFixed(1)} ms</div>
+                    <div>{result.baseline.notes}</div>
+                  </dl>
                 </div>
               </div>
               <div className="min-w-0">
-                <h2 className="mb-2 text-[16px] font-semibold">ConfiRoute</h2>
-                <VerdictCard c={result} gaugeSize={170} />
+                <h2 className="mb-2 text-[16px] font-semibold">System B · ConfiRoute</h2>
+                <VerdictCard c={result.confiroute} gaugeSize={170} />
               </div>
             </div>
-            {banner && (
-              <div className="min-w-0 rounded-[10px] px-4 py-3 text-[15px]" style={{ ...bannerStyle, borderRadius: 10, overflowWrap: "break-word" }} role="status">
-                {banner}
-              </div>
-            )}
+            <div className="min-w-0 rounded-[10px] px-4 py-3 text-[15px]" style={{ ...bannerStyle, borderRadius: 10, overflowWrap: "break-word" }} role="status">
+              {result.summary_banner}
+            </div>
           </>
         ) : (
           <div className="min-w-0 bg-white p-8 text-center" style={{ border: "1px solid var(--line)", borderRadius: 14 }}>
             <p className="text-[15px]" style={{ color: "var(--muted)" }}>
-              Choose a question and select Compare both to see the two systems side by side.
+              Choose a question and select Compare both to run live System A vs System B inference side by side.
             </p>
           </div>
         )}

@@ -5,17 +5,19 @@ import {
   Columns2,
   LayoutDashboard,
   RefreshCw,
-  FlaskConical,
+  LogOut,
   Menu,
   X,
 } from "lucide-react";
-import { PRESETS } from "../lib/mockBackend";
+import type { AppSettings, AuthUser } from "../types";
+import { EXAMPLES, SUBJECTS } from "../lib/api";
 
 export type PageKey = "chat" | "queue" | "compare" | "dashboard";
 
-const SUBJECTS = ["General", "Pharmacology", "Medicine", "Surgery", "Pediatrics", "Anatomy", "Physiology"];
-
 interface SidebarProps {
+  user: AuthUser;
+  onLogout: () => void;
+  onGoHome?: () => void;
   page: PageKey;
   setPage: (p: PageKey) => void;
   waitingCount: number;
@@ -24,17 +26,19 @@ interface SidebarProps {
   onExample: (presetKey: string) => void;
   onRefresh: () => void;
   refreshing: boolean;
-  reviewer: string;
-  setReviewer: (r: string) => void;
   alertLimits: { escPct: number; backlog: number; repeatLow: number };
   setAlertLimits: (l: { escPct: number; backlog: number; repeatLow: number }) => void;
-  onSeed: () => void;
+  appSettings: AppSettings | null;
+  onSaveThresholdSettings?: (updates: Partial<AppSettings>) => void;
   mobileOpen: boolean;
   setMobileOpen: (b: boolean) => void;
 }
 
 export default function Sidebar(props: SidebarProps) {
   const {
+    user,
+    onLogout,
+    onGoHome,
     page,
     setPage,
     waitingCount,
@@ -43,19 +47,16 @@ export default function Sidebar(props: SidebarProps) {
     onExample,
     onRefresh,
     refreshing,
-    reviewer,
-    setReviewer,
     alertLimits,
     setAlertLimits,
-    onSeed,
     mobileOpen,
     setMobileOpen,
   } = props;
 
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const canReview = user.role === "REVIEWER" || user.role === "ADMIN";
 
-  // Close mobile menu on Escape and return focus to menu button
   useEffect(() => {
     if (!mobileOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -79,16 +80,18 @@ export default function Sidebar(props: SidebarProps) {
         icon={<MessageCircle size={18} aria-hidden="true" focusable="false" />}
         label="Chat"
       />
-      <NavBtn
-        active={page === "queue"}
-        onClick={() => {
-          setPage("queue");
-          setMobileOpen(false);
-        }}
-        icon={<Inbox size={18} aria-hidden="true" focusable="false" />}
-        label="Review queue"
-        badge={waitingCount}
-      />
+      {canReview && (
+        <NavBtn
+          active={page === "queue"}
+          onClick={() => {
+            setPage("queue");
+            setMobileOpen(false);
+          }}
+          icon={<Inbox size={18} aria-hidden="true" focusable="false" />}
+          label="Review queue"
+          badge={waitingCount}
+        />
+      )}
       <NavBtn
         active={page === "compare"}
         onClick={() => {
@@ -112,14 +115,13 @@ export default function Sidebar(props: SidebarProps) {
 
   const context = (
     <div className="mt-6 flex min-w-0 flex-col gap-5">
-      {/* mode chip */}
       <div>
         <span
           className="inline-flex min-h-[32px] items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-medium"
-          style={{ background: "var(--amber-tint)", color: "#5C4600", border: "1px solid #E8D9A8" }}
+          style={{ background: "var(--green-tint)", color: "#145339", border: "1px solid #BCE2CE" }}
         >
-          <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: "var(--amber)" }} aria-hidden="true" />
-          Demo mode: simulated scores
+          <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: "var(--green)" }} aria-hidden="true" />
+          Live ML routing active
         </span>
       </div>
 
@@ -148,7 +150,7 @@ export default function Sidebar(props: SidebarProps) {
               Try an example
             </p>
             <div className="flex min-w-0 flex-col gap-2" role="group" aria-labelledby="example-heading">
-              {PRESETS.map((p) => (
+              {EXAMPLES.map((p) => (
                 <button
                   key={p.key}
                   onClick={() => onExample(p.key)}
@@ -169,126 +171,130 @@ export default function Sidebar(props: SidebarProps) {
               style={{ background: "#EAF2F6", color: "var(--ink)", minHeight: 44 }}
             >
               <RefreshCw size={16} aria-hidden="true" focusable="false" className={refreshing ? "animate-spin" : ""} />
-              {refreshing ? "Checking…" : "Refresh"}
+              {refreshing ? "Syncing…" : "Refresh status"}
             </button>
             <p className="mt-1.5 text-[13px] leading-snug" style={{ color: "#9FB8C8" }}>
-              Re-checks pending answers for reviewer decisions.
+              Syncs history and reviewer decisions from SQLite.
             </p>
           </div>
         </>
       )}
 
       {page === "queue" && (
-        <div className="min-w-0">
-          <label htmlFor="reviewer" className="mb-1.5 block text-[14px] font-medium" style={{ color: "#EAF2F6" }}>
-            Reviewer name
-          </label>
-          <input
-            id="reviewer"
-            type="text"
-            autoComplete="username"
-            value={reviewer}
-            onChange={(e) => setReviewer(e.target.value)}
-            className="w-full rounded-[10px] px-3 text-[14px]"
-            style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 44 }}
-            placeholder="reviewer1"
-          />
-          <p className="mt-1.5 text-[13px]" style={{ color: "#9FB8C8" }}>
-            Your name is recorded with every decision.
+        <div className="min-w-0 rounded-[10px] p-3" style={{ background: "#16394F", border: "1px solid #2A4E66" }}>
+          <p className="text-[13px] font-medium" style={{ color: "#EAF2F6" }}>
+            Signed-in reviewer
+          </p>
+          <p className="mt-0.5 text-[14px] font-semibold" style={{ color: "#fff" }}>
+            {user.name}
+          </p>
+          <p className="mt-1 text-[12px]" style={{ color: "#9FB8C8" }}>
+            Reviewer identity is verified server-side from your session token.
           </p>
         </div>
       )}
 
       {page === "dashboard" && (
-        <>
-          <div className="min-w-0">
-            <p className="mb-2 text-[14px] font-medium" style={{ color: "#EAF2F6" }} id="alert-limits-heading">
-              Alert limits
-            </p>
-            <div className="flex min-w-0 flex-col gap-2.5" role="group" aria-labelledby="alert-limits-heading">
-              <label className="min-w-0 text-[13px]" style={{ color: "#9FB8C8" }} htmlFor="limit-esc">
-                Escalation rate over last 20 (%)
-              </label>
-              <input
-                id="limit-esc"
-                type="number"
-                min={1}
-                max={100}
-                value={alertLimits.escPct}
-                onChange={(e) =>
-                  setAlertLimits({ ...alertLimits, escPct: Number(e.target.value) || 0 })
-                }
-                className="w-full rounded-[10px] px-3 text-[14px]"
-                style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 44 }}
-              />
-              <label className="min-w-0 text-[13px]" style={{ color: "#9FB8C8" }} htmlFor="limit-backlog">
-                Review backlog (waiting)
-              </label>
-              <input
-                id="limit-backlog"
-                type="number"
-                min={1}
-                max={100}
-                value={alertLimits.backlog}
-                onChange={(e) =>
-                  setAlertLimits({ ...alertLimits, backlog: Number(e.target.value) || 0 })
-                }
-                className="w-full rounded-[10px] px-3 text-[14px]"
-                style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 44 }}
-              />
-              <label className="min-w-0 text-[13px]" style={{ color: "#9FB8C8" }} htmlFor="limit-repeat">
-                Repeated low-confidence in one subject
-              </label>
-              <input
-                id="limit-repeat"
-                type="number"
-                min={1}
-                max={20}
-                value={alertLimits.repeatLow}
-                onChange={(e) =>
-                  setAlertLimits({ ...alertLimits, repeatLow: Number(e.target.value) || 0 })
-                }
-                className="w-full rounded-[10px] px-3 text-[14px]"
-                style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 44 }}
-              />
-            </div>
+        <div className="min-w-0">
+          <p className="mb-2 text-[14px] font-medium" style={{ color: "#EAF2F6" }} id="alert-limits-heading">
+            Alert limits
+          </p>
+          <div className="flex min-w-0 flex-col gap-2.5" role="group" aria-labelledby="alert-limits-heading">
+            <label className="min-w-0 text-[13px]" style={{ color: "#9FB8C8" }} htmlFor="limit-esc">
+              Escalation rate over last 20 (%)
+            </label>
+            <input
+              id="limit-esc"
+              type="number"
+              min={1}
+              max={100}
+              value={alertLimits.escPct}
+              onChange={(e) =>
+                setAlertLimits({ ...alertLimits, escPct: Number(e.target.value) || 0 })
+              }
+              className="w-full rounded-[10px] px-3 text-[14px]"
+              style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 44 }}
+            />
+            <label className="min-w-0 text-[13px]" style={{ color: "#9FB8C8" }} htmlFor="limit-backlog">
+              Review backlog (waiting)
+            </label>
+            <input
+              id="limit-backlog"
+              type="number"
+              min={1}
+              max={100}
+              value={alertLimits.backlog}
+              onChange={(e) =>
+                setAlertLimits({ ...alertLimits, backlog: Number(e.target.value) || 0 })
+              }
+              className="w-full rounded-[10px] px-3 text-[14px]"
+              style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 44 }}
+            />
+            <label className="min-w-0 text-[13px]" style={{ color: "#9FB8C8" }} htmlFor="limit-repeat">
+              Repeated low-confidence in one subject
+            </label>
+            <input
+              id="limit-repeat"
+              type="number"
+              min={1}
+              max={20}
+              value={alertLimits.repeatLow}
+              onChange={(e) =>
+                setAlertLimits({ ...alertLimits, repeatLow: Number(e.target.value) || 0 })
+              }
+              className="w-full rounded-[10px] px-3 text-[14px]"
+              style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 44 }}
+            />
           </div>
-          <div className="min-w-0">
-            <button
-              onClick={onSeed}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-[10px] px-3 text-[14px] font-semibold"
-              style={{ background: "#EAF2F6", color: "var(--ink)", minHeight: 44 }}
-            >
-              <FlaskConical size={16} aria-hidden="true" focusable="false" />
-              Load simulated sample traffic
-            </button>
-            <p className="mt-1.5 text-[13px] leading-snug" style={{ color: "#9FB8C8" }}>
-              These figures come from simulated demo traffic.
-            </p>
-          </div>
-        </>
+        </div>
       )}
+    </div>
+  );
+
+  const accountFooter = (
+    <div className="mt-auto pt-6">
+      <div className="mb-3 rounded-[10px] p-3" style={{ background: "#16394F", border: "1px solid #2A4E66" }}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="truncate text-[14px] font-semibold" style={{ color: "#fff" }}>
+            {user.name}
+          </span>
+          <span
+            className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold"
+            style={{ background: "var(--teal)", color: "#fff" }}
+          >
+            {user.role}
+          </span>
+        </div>
+        <div className="truncate text-[12px]" style={{ color: "#9FB8C8" }}>
+          {user.email}
+        </div>
+        <button
+          onClick={onLogout}
+          className="mt-2.5 inline-flex w-full items-center justify-center gap-2 rounded-[8px] px-3 text-[13px] font-semibold"
+          style={{ background: "#0F2A3D", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 40 }}
+        >
+          <LogOut size={14} aria-hidden="true" />
+          Sign out
+        </button>
+      </div>
+      <p className="text-[12px] leading-snug" style={{ color: "#9FB8C8" }}>
+        Educational AI prototype. Not professional medical advice.
+      </p>
     </div>
   );
 
   return (
     <>
-      {/* desktop sidebar */}
       <aside
         className="fixed inset-y-0 left-0 hidden w-[260px] min-w-0 flex-col overflow-y-auto overflow-x-hidden px-5 pb-6 pt-6 md:flex"
         style={{ background: "var(--ink)" }}
         aria-label="ConfiRoute sidebar"
       >
-        <Brand />
+        <Brand onGoHome={onGoHome} />
         {nav}
         {context}
-        <div className="mt-auto pt-8">
-          <p className="text-[13px] leading-snug" style={{ color: "#9FB8C8" }}>
-            Research prototype on exam-style questions. Not medical advice.
-          </p>
-        </div>
+        {accountFooter}
       </aside>
-      {/* mobile top bar */}
       <div
         className="mobile-bar sticky top-0 z-30 flex min-w-0 items-center justify-between gap-2 px-4 py-3 md:hidden"
         style={{ background: "var(--ink)" }}
@@ -306,15 +312,30 @@ export default function Sidebar(props: SidebarProps) {
           {mobileOpen ? "Close" : "Menu"}
         </button>
         <div className="min-w-0 flex-1 text-center">
-          <div className="font-serif-display truncate" style={{ color: "#EAF2F6", fontSize: 20 }}>
-            ConfiRoute
-          </div>
+          {onGoHome ? (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                onGoHome();
+              }}
+              className="font-serif-display truncate hover:underline"
+              style={{ color: "#EAF2F6", fontSize: 20, minHeight: "unset" }}
+              title="Back to ConfiRoute landing page"
+            >
+              ConfiRoute
+            </button>
+          ) : (
+            <div className="font-serif-display truncate" style={{ color: "#EAF2F6", fontSize: 20 }}>
+              ConfiRoute
+            </div>
+          )}
         </div>
         <span
           className="inline-flex shrink-0 items-center rounded-full px-2 py-1 text-[12px] font-semibold"
-          style={{ background: "var(--amber-tint)", color: "#5C4600" }}
+          style={{ background: "var(--teal)", color: "#fff" }}
         >
-          Demo
+          {user.role}
         </span>
       </div>
       {mobileOpen && (
@@ -329,21 +350,31 @@ export default function Sidebar(props: SidebarProps) {
           </div>
           {nav}
           {context}
-          <p className="mt-6 text-[13px]" style={{ color: "#9FB8C8" }}>
-            Research prototype on exam-style questions. Not medical advice.
-          </p>
+          {accountFooter}
         </div>
       )}
     </>
   );
 }
 
-function Brand() {
+function Brand({ onGoHome }: { onGoHome?: () => void }) {
   return (
     <div className="min-w-0">
-      <div className="font-serif-display" style={{ color: "#EAF2F6", fontSize: 26, fontWeight: 600 }}>
-        ConfiRoute
-      </div>
+      {onGoHome ? (
+        <button
+          type="button"
+          onClick={onGoHome}
+          className="font-serif-display block text-left hover:underline"
+          style={{ color: "#EAF2F6", fontSize: 26, fontWeight: 600, minHeight: "unset" }}
+          title="Back to ConfiRoute landing page"
+        >
+          ConfiRoute
+        </button>
+      ) : (
+        <div className="font-serif-display" style={{ color: "#EAF2F6", fontSize: 26, fontWeight: 600 }}>
+          ConfiRoute
+        </div>
+      )}
       <div className="mt-0.5 text-[14px]" style={{ color: "#9FB8C8" }}>
         Knows when to ask a human
       </div>

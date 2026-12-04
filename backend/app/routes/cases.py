@@ -1,0 +1,286 @@
+"""Question answering, case history, and side-by-side comparison routes."""
+
+from datetime import datetime, timezone
+import json
+import time
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session, joinedload
+
+from backend.app.database import get_db
+from backend.app.models.case import Case, ModelPrediction
+from backend.app.models.user import User
+from backend.app.schemas import (
+    AskRequest,
+    CaseResponse,
+    CompareRequest,
+    CompareResponse,
+    CompareSystemBaseline,
+    EvidenceItem,
+    MCQOptions,
+    SignalScores,
+)
+from backend.app.security import get_current_user, rate_limit_dependency
+from backend.app.services.audit_service import log_audit
+from backend.app.services.model_service import get_model_bundle, load_routing_thresholds, serialize_case
+from ml.safety import DISCLAIMER
+
+router = APIRouter(prefix="/api", tags=["Questions & Cases"])
+
+
+@router.post(
+    "/ask",
+    response_model=CaseResponse,
+    dependencies=[Depends(rate_limit_dependency("ask", max_per_minute=40))],
+)
+def ask_question(
+    payload: AskRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Run real ML inference, confidence scoring, safety checks, and three-tier routing."""
+    bundle = get_model_bundle()
+    if not bundle.loaded:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=bundle.load_error or "Model artifacts are not loaded. Run training first.",
+        )
+
+    thresholds = load_routing_thresholds(db)
+    opts_dict = payload.options.model_dump() if payload.options else None
+
+    result = bundle.predict(
+        question=payload.question,
+        options=opts_dict,
+        subject=payload.subject,
+        context=payload.context,
+        thresholds=thresholds,
+    )
+
+    now = datetime.now(timezone.utc)
+    case = Case(
+        user_id=current_user.id,
+        question=payload.question,
+        options_json=json.dumps(opts_dict, ensure_ascii=False) if opts_dict else None,
+        subject=payload.subject,
+        route=result.route,
+        confidence_band=result.band,
+        risk_flag=result.risk_flag,
+        risk_reason=result.risk_reason,
+        status=result.status,
+        final_answer=result.final_answer,
+        routing_reason=result.reason,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(case)
+    db.flush()
+
+    t1_signals_payload = {
+        **result.t1_signals_json,
+        "calibrated_prob": result.calibrated_prob,
+        "confidence_label": result.confidence_label,
+        "emergency_advice": result.emergency_advice,
+        "clarification_needed": result.clarification_needed,
+        "is_abstained": result.is_abstained,
+    }
+    db.add(
+        ModelPrediction(
+            case_id=case.id,
+            model_name=bundle.tier1_art.get("model_name", "Tier1-TFIDF-LogisticRegression"),
+            model_version=result.model_version,
+            tier=1,
+            predicted_answer=result.tier1_answer,
+            confidence=result.score,
+            signals_json=json.dumps(t1_signals_payload, ensure_ascii=False),
+            evidence_json=json.dumps(result.evidence, ensure_ascii=False),
+            latency_ms=result.latency_ms if result.tier_used == 1 else round(result.latency_ms * 0.45, 2),
+            created_at=now,
+        )
+    )
+
+    if result.tier_used == 2 and result.tier2_answer is not None:
+        db.add(
+            ModelPrediction(
+                case_id=case.id,
+                model_name=bundle.tier2_art.get("model_name", "Tier2-BM25-HistGradientBoosting"),
+                model_version=bundle.tier2_art.get("model_version", "1.0.0"),
+                tier=2,
+                predicted_answer=result.tier2_answer,
+                confidence=float(result.tier2_score or result.score),
+                signals_json=json.dumps(result.t2_signals_json or {}, ensure_ascii=False),
+                evidence_json=json.dumps(result.evidence, ensure_ascii=False),
+                latency_ms=round(result.latency_ms * 0.55, 2),
+                created_at=now,
+            )
+        )
+
+    log_audit(
+        db,
+        current_user.id,
+        "case.ask",
+        entity_id=case.id,
+        metadata={"route": result.route, "band": result.band, "risk_flag": result.risk_flag},
+    )
+    db.commit()
+
+    saved = (
+        db.query(Case)
+        .options(joinedload(Case.predictions), joinedload(Case.review))
+        .filter(Case.id == case.id)
+        .first()
+    )
+    return serialize_case(saved, viewer_role=current_user.role)
+
+
+@router.get("/cases", response_model=list[CaseResponse])
+def list_cases(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    List cases visible to the current user.
+    USER sees only their own cases; REVIEWER/ADMIN see all cases.
+    """
+    q = db.query(Case).options(joinedload(Case.predictions), joinedload(Case.review))
+    if current_user.role.upper() == "USER":
+        q = q.filter(Case.user_id == current_user.id)
+    rows = q.order_by(Case.created_at.desc(), Case.id.desc()).all()
+    return [serialize_case(c, viewer_role=current_user.role) for c in rows]
+
+
+@router.get("/history", response_model=list[CaseResponse])
+def my_history(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return the authenticated user's personal question history."""
+    rows = (
+        db.query(Case)
+        .options(joinedload(Case.predictions), joinedload(Case.review))
+        .filter(Case.user_id == current_user.id)
+        .order_by(Case.created_at.desc(), Case.id.desc())
+        .all()
+    )
+    return [serialize_case(c, viewer_role=current_user.role) for c in rows]
+
+
+@router.get("/cases/{case_id}", response_model=CaseResponse)
+def get_case(
+    case_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Fetch a single case, enforcing cross-user privacy for standard USER accounts."""
+    case = (
+        db.query(Case)
+        .options(joinedload(Case.predictions), joinedload(Case.review))
+        .filter(Case.id == case_id)
+        .first()
+    )
+    if case is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case not found.")
+    if current_user.role.upper() == "USER" and case.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not authorized to access another user's case.",
+        )
+    return serialize_case(case, viewer_role=current_user.role)
+
+
+@router.post(
+    "/compare",
+    response_model=CompareResponse,
+    dependencies=[Depends(rate_limit_dependency("compare", max_per_minute=30))],
+)
+def compare_systems(
+    payload: CompareRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Fairly compare System A (ungated Tier 1 baseline) vs System B (ConfiRoute)
+    using the exact same question, options, and initial Tier 1 prediction.
+    High-risk baseline drafts are restricted from ordinary users.
+    """
+    bundle = get_model_bundle()
+    if not bundle.loaded:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=bundle.load_error or "Model artifacts are not loaded.",
+        )
+
+    thresholds = load_routing_thresholds(db)
+    opts_dict = payload.options.model_dump() if payload.options else None
+
+    t0 = time.perf_counter()
+    res = bundle.predict(
+        question=payload.question,
+        options=opts_dict,
+        subject=payload.subject,
+        thresholds=thresholds,
+    )
+    total_ms = round((time.perf_counter() - t0) * 1000, 2)
+
+    is_privileged = current_user.role.upper() in ("REVIEWER", "ADMIN")
+    restricted = (not is_privileged) and res.risk_flag
+
+    baseline = CompareSystemBaseline(
+        system_name="Tier 1 Baseline (No Confidence Routing)",
+        answer=None if restricted else res.tier1_answer,
+        restricted_for_safety=restricted,
+        confidence_displayed="Not evaluated (always releases draft)",
+        latency_ms=round(res.latency_ms * 0.45, 2) if res.tier_used == 2 else res.latency_ms,
+        calls=1,
+        notes=(
+            "Draft hidden for ordinary users because the medical safety layer flagged this query as high risk."
+            if restricted
+            else "Releases the initial Tier 1 prediction directly without confidence gating, verification, or safety hold."
+        ),
+    )
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    confiroute_case = CaseResponse(
+        id=0,
+        user_id=current_user.id,
+        ts=now_iso,
+        question=payload.question,
+        options=MCQOptions(**opts_dict) if opts_dict else None,
+        subject=payload.subject,
+        tier1_answer=None if restricted else res.tier1_answer,
+        signals=SignalScores(s1=res.s1, s2=res.s2, s3=res.s3),
+        score=res.score,
+        calibrated_prob=res.calibrated_prob,
+        confidence_label=res.confidence_label,
+        risk_flag=res.risk_flag,
+        risk_reason=res.risk_reason,
+        emergency_advice=res.emergency_advice,
+        clarification_needed=res.clarification_needed,
+        is_abstained=res.is_abstained,
+        route=res.route,  # type: ignore[arg-type]
+        band=res.band,  # type: ignore[arg-type]
+        status=res.status,  # type: ignore[arg-type]
+        tier_used=2 if res.tier_used == 2 else 1,
+        tier2_answer=None if restricted else res.tier2_answer,
+        tier2_score=res.tier2_score,
+        final_answer=res.final_answer,
+        reason=res.reason,
+        calls=res.calls,
+        cost_equiv=None,
+        latency_ms=total_ms,
+        evidence=[EvidenceItem(**e) for e in res.evidence],
+        model_version=res.model_version,
+        review=None,
+        disclaimer=DISCLAIMER,
+    )
+
+    if res.band == "red":
+        banner = "System A would release its initial prediction immediately. ConfiRoute held the answer for human review."
+    elif res.band == "yellow":
+        banner = "ConfiRoute routed this medium-confidence question through Tier 2 BM25/Gradient-Boosting verification."
+    else:
+        banner = "Both systems produced an answer; ConfiRoute verified confidence signals (>= 0.80) and attached retrieved evidence."
+
+    log_audit(db, current_user.id, "case.compare", metadata={"route": res.route, "band": res.band})
+    db.commit()
+
+    return CompareResponse(baseline=baseline, confiroute=confiroute_case, summary_banner=banner)

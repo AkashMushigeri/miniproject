@@ -164,6 +164,7 @@ section{scroll-margin-top:80px}
   display:flex; align-items:center; justify-content:center; cursor:pointer;
   transition:transform var(--d1) var(--out), border-color var(--d1) var(--out), background-color var(--d1) var(--out);
 }
+.nav-toggle{display:none}
 .icon-btn:hover{border-color:var(--teal); transform:translateY(-1px)}
 .icon-btn:active{transform:scale(.98)}
 .icon-btn svg{width:14px; height:14px; fill:var(--ink)}
@@ -430,9 +431,9 @@ input[type=range]::-moz-range-thumb{width:26px; height:26px; border-radius:50%; 
       <a class="nav-link" href="#compare">Compare</a>
       <a class="nav-link" href="#gauge">Try the gauge</a>
       <a class="nav-link" href="#team">Team</a>
-      <a class="btn btn-primary nav-menu-cta" href="#demo-url">Open the demo</a>
+      <a class="btn btn-primary nav-menu-cta" href="http://localhost:5173/app">Open the app</a>
     </nav>
-    <a class="btn btn-primary nav-cta" href="#demo-url">Open the demo</a>
+    <a class="btn btn-primary nav-cta" href="http://localhost:5173/app">Open the app</a>
   </div>
 </header>
 
@@ -445,7 +446,7 @@ input[type=range]::-moz-range-thumb{width:26px; height:26px; border-radius:50%; 
       <h1>AI that knows when<br>it isn’t sure.</h1>
       <p class="hero-sub">ConfiRoute sits on top of language models, scores how certain every medical answer is, and sends the doubtful ones to a human reviewer.</p>
       <div class="hero-cta">
-        <a class="btn btn-primary" href="#demo-url">Open the demo</a>
+        <a class="btn btn-primary" href="http://localhost:5173/app">Open the app</a>
         <a class="btn btn-ghost" href="#how" data-scroll>See how it works</a>
       </div>
       <p class="hero-note">Research prototype on exam-style questions. Not medical advice.</p>
@@ -510,7 +511,7 @@ input[type=range]::-moz-range-thumb{width:26px; height:26px; border-radius:50%; 
       </div>
 
       <div class="demo-foot">
-        <span class="small">Simulated example</span>
+        <span class="small">Demonstration example (predefined)</span>
         <div class="demo-controls">
           <button class="icon-btn" id="playBtn" aria-pressed="false" aria-label="Pause the demo loop">
             <svg viewBox="0 0 16 16" id="playIcon" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12"/><rect x="9.5" y="2" width="3.5" height="12"/></svg>
@@ -840,7 +841,7 @@ input[type=range]::-moz-range-thumb{width:26px; height:26px; border-radius:50%; 
         <h3>Built with</h3>
         <div class="chips">
           <span class="chip">Python</span><span class="chip">FastAPI</span><span class="chip">SQLite</span>
-          <span class="chip">Streamlit</span><span class="chip">MedMCQA</span><span class="chip">Free-tier language models</span>
+          <span class="chip">React</span><span class="chip">Scikit-learn</span><span class="chip">MedMCQA &amp; MedlinePlus</span>
         </div>
         <h3 style="margin-top:34px">Zero-cost by design</h3>
         <p class="small" style="font-size:15px; color:var(--muted)">Runs on a laptop with a local small model and a free API for the stronger model.</p>
@@ -873,7 +874,7 @@ input[type=range]::-moz-range-thumb{width:26px; height:26px; border-radius:50%; 
     </div>
     <p class="team-inst">Global Academy of Technology, Department of CSE (AIML)</p>
     <div class="team-cta">
-      <a class="btn btn-onink" href="#demo-url">Open the demo</a>
+      <a class="btn btn-onink" href="http://localhost:5173/app">Open the app</a>
       <span class="team-note">Research prototype on exam-style questions. Not medical advice.</span>
     </div>
     <div class="foot">

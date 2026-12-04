@@ -1,10 +1,10 @@
 import type { Case } from "../types";
 
 function Bar({ label, value, hint }: { label: string; value: number; hint: string }) {
-  const pct = Math.round(value * 100);
+  const pct = Math.round(Math.max(0, Math.min(1, value)) * 100);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-1.5 sm:flex-nowrap">
-      <div className="w-full shrink-0 sm:w-36">
+      <div className="w-full shrink-0 sm:w-40">
         <div className="text-[14px] leading-tight" style={{ color: "var(--ink)" }}>
           {label}
         </div>
@@ -37,36 +37,61 @@ function Bar({ label, value, hint }: { label: string; value: number; hint: strin
 }
 
 export default function SignalBars({ c }: { c: Case }) {
+  const isCalibrated = c.calibrated_prob !== null && c.calibrated_prob !== undefined;
   return (
     <div className="mt-1 min-w-0">
-      <Bar label="Token probability" value={c.signals.s1} hint="How likely the wording was" />
-      <Bar label="Self-consistency" value={c.signals.s2} hint="Same answer when asked again" />
-      <Bar label="Self-rated certainty" value={c.signals.s3} hint="How sure the model said it was" />
+      <Bar
+        label="S1 · Model probability"
+        value={c.signals.s1}
+        hint={isCalibrated ? "Tier 1 option probability" : "Retrieval match score (uncalibrated)"}
+      />
+      <Bar
+        label="S2 · Answer consistency"
+        value={c.signals.s2}
+        hint="Agreement across TF-IDF & BM25 views"
+      />
+      <Bar
+        label="S3 · Evidence support"
+        value={c.signals.s3}
+        hint="Relevance of retrieved medical text"
+      />
       <dl className="mt-3 grid min-w-0 grid-cols-1 gap-2 text-[14px] sm:grid-cols-2">
         <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5">
           <dt style={{ color: "var(--muted)" }}>Answered by:</dt>
           <dd style={{ color: "var(--ink)", overflowWrap: "break-word" }}>
-            {c.tier_used === 2 ? "Stronger model (tier 2)" : "Small model (tier 1)"}
+            {c.tier_used === 2 ? "Tier 2 BM25/GBDT verifier" : "Tier 1 lightweight model"}
           </dd>
         </div>
         <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5">
           <dt style={{ color: "var(--muted)" }}>High-risk rule:</dt>
           <dd style={{ color: "var(--ink)", overflowWrap: "break-word" }}>
-            {c.risk_flag ? `Matched ${c.risk_reason}` : "No match"}
+            {c.risk_flag ? c.risk_reason || "High-risk medical rule matched" : "No match"}
           </dd>
         </div>
         {c.tier2_score !== null && (
           <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5">
-            <dt style={{ color: "var(--muted)" }}>Re-check score:</dt>
+            <dt style={{ color: "var(--muted)" }}>Tier 2 score:</dt>
             <dd style={{ color: "var(--ink)" }}>{c.tier2_score.toFixed(2)}</dd>
           </div>
         )}
         <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5">
-          <dt style={{ color: "var(--muted)" }}>Combined score:</dt>
+          <dt style={{ color: "var(--muted)" }}>Composite score:</dt>
           <dd style={{ color: "var(--ink)", overflowWrap: "break-word" }}>
-            0.4 × s1 + 0.3 × s2 + 0.3 × s3 = {c.score.toFixed(2)}
+            0.4×S1 + 0.3×S2 + 0.3×S3 = {c.score.toFixed(2)}
           </dd>
         </div>
+        {isCalibrated && (
+          <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5">
+            <dt style={{ color: "var(--muted)" }}>Calibrated prob:</dt>
+            <dd style={{ color: "var(--ink)" }}>{(c.calibrated_prob! * 100).toFixed(1)}%</dd>
+          </div>
+        )}
+        {typeof c.latency_ms === "number" && (
+          <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5">
+            <dt style={{ color: "var(--muted)" }}>Latency:</dt>
+            <dd style={{ color: "var(--ink)" }}>{c.latency_ms.toFixed(1)} ms ({c.calls} call{c.calls > 1 ? "s" : ""})</dd>
+          </div>
+        )}
       </dl>
     </div>
   );
