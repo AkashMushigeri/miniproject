@@ -20,10 +20,12 @@ export default function ReviewCaseCard({
 }: {
   c: Case;
   reviewer: string;
-  onAction: (id: number, decision: "approve" | "edit" | "reject", edited: string | null, note: string) => void;
+  onAction: (id: number, decision: "approve" | "edit" | "reject", edited: string | null, note: string) => Promise<void>;
 }) {
   const [correction, setCorrection] = useState("");
   const [note, setNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
   if (saved) {
@@ -35,7 +37,7 @@ export default function ReviewCaseCard({
         aria-live="polite"
       >
         <p className="text-[15px]" style={{ color: "var(--ink)" }}>
-          Saved. The user will see your decision.
+          Saved to database. The user will see your decision after refreshing.
         </p>
         <p className="mt-1 text-[14px]" style={{ color: "var(--muted)" }}>
           Case {c.id} · {saved}
@@ -44,12 +46,29 @@ export default function ReviewCaseCard({
     );
   }
 
-  const doAction = (decision: "approve" | "edit" | "reject") => {
+  const doAction = async (decision: "approve" | "edit" | "reject") => {
+    setErrMsg(null);
+    const trimmedNote = note.trim();
     const edited = decision === "edit" ? correction.trim() : null;
-    onAction(c.id, decision, edited, note.trim());
-    setSaved(
-      decision === "approve" ? "Draft approved" : decision === "edit" ? "Correction saved" : "Answer rejected"
-    );
+    if ((decision === "edit" || decision === "reject") && trimmedNote.length < 3) {
+      setErrMsg("A reviewer note (at least 3 characters) is required for corrections and rejections.");
+      return;
+    }
+    if (decision === "edit" && !edited) {
+      setErrMsg("Please enter a corrected answer first.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await onAction(c.id, decision, edited, trimmedNote);
+      setSaved(
+        decision === "approve" ? "Draft approved" : decision === "edit" ? "Correction saved" : "Answer rejected"
+      );
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : "Failed to submit review.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -58,7 +77,6 @@ export default function ReviewCaseCard({
       style={{ border: "1px solid var(--line)", borderRadius: 14 }}
       aria-label={`Waiting case ${c.id}, confidence ${c.score.toFixed(2)}`}
     >
-      {/* Stack on mobile: gauge above text; side-by-side on md+ */}
       <div className="flex min-w-0 flex-col gap-4 md:flex-row">
         <div className="flex min-w-0 justify-center md:order-2 md:w-[190px] md:shrink-0 md:justify-end">
           <div className="flex min-w-0 flex-col items-center">
@@ -83,19 +101,31 @@ export default function ReviewCaseCard({
           <p className="mt-3 min-w-0 text-[15px]" style={{ overflowWrap: "break-word" }}>
             <span style={{ color: "var(--muted)" }}>AI draft: </span>
             <span className="font-serif-display" style={{ fontSize: 17 }}>
-              {c.tier2_answer ?? c.tier1_answer}
+              {c.tier2_answer ?? c.tier1_answer ?? "No draft available"}
             </span>
           </p>
           <p className="mt-1 min-w-0 text-[14px]" style={{ color: "var(--muted)", overflowWrap: "break-word" }}>
             {c.reason}
             {c.risk_flag && " High-risk topic rule applied."}
           </p>
+          {c.evidence && c.evidence.length > 0 && (
+            <div className="mt-3 rounded-[10px] p-2.5 text-[13px]" style={{ background: "var(--paper)", border: "1px solid var(--line)" }}>
+              <span className="font-semibold" style={{ color: "var(--muted)" }}>Evidence: </span>
+              {c.evidence.slice(0, 2).map((e) => `${e.title} (${e.source})`).join(" · ")}
+            </div>
+          )}
         </div>
       </div>
 
+      {errMsg && (
+        <div className="mt-3 rounded-[10px] px-3 py-2 text-[14px]" style={{ background: "var(--red-tint)", border: "1px solid var(--red)" }} role="alert">
+          {errMsg}
+        </div>
+      )}
+
       <div className="mt-4 flex min-w-0 flex-col gap-2.5">
         <label className="min-w-0 text-[14px] font-medium" style={{ color: "var(--ink)" }} htmlFor={`correction-${c.id}`}>
-          Corrected answer (needed for Save correction)
+          Corrected answer (required for Save correction)
         </label>
         <textarea
           id={`correction-${c.id}`}
@@ -104,10 +134,10 @@ export default function ReviewCaseCard({
           rows={2}
           className="w-full min-w-0 rounded-[10px] px-3 py-2 text-[15px]"
           style={{ border: "1px solid var(--line)", background: "var(--paper)", minHeight: 56 }}
-          placeholder="Type the correct answer here"
+          placeholder="Type an accurate educational answer with appropriate safety framing"
         />
         <label className="min-w-0 text-[14px] font-medium" style={{ color: "var(--ink)" }} htmlFor={`note-${c.id}`}>
-          Note for the log (optional)
+          Reviewer note (required for edits and rejections)
         </label>
         <input
           id={`note-${c.id}`}
@@ -116,12 +146,13 @@ export default function ReviewCaseCard({
           onChange={(e) => setNote(e.target.value)}
           className="w-full min-w-0 rounded-[10px] px-3 text-[15px]"
           style={{ border: "1px solid var(--line)", background: "var(--paper)", minHeight: 44 }}
-          placeholder="Why did you decide this?"
+          placeholder="Reason for approval, correction, or rejection"
         />
         <div className="mt-1 flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap">
           <button
             onClick={() => doAction("approve")}
-            className="inline-flex items-center justify-center gap-2 rounded-[10px] px-4 text-[14px] font-semibold"
+            disabled={submitting}
+            className="inline-flex items-center justify-center gap-2 rounded-[10px] px-4 text-[14px] font-semibold disabled:opacity-50"
             style={{ background: "var(--teal)", color: "#fff", minHeight: 44 }}
           >
             <Check size={16} aria-hidden="true" focusable="false" />
@@ -129,18 +160,17 @@ export default function ReviewCaseCard({
           </button>
           <button
             onClick={() => doAction("edit")}
-            disabled={!correction.trim()}
+            disabled={!correction.trim() || submitting}
             className="inline-flex items-center justify-center gap-2 rounded-[10px] px-4 text-[14px] font-semibold disabled:opacity-50"
             style={{ background: "#fff", color: "var(--ink)", border: "1px solid var(--line)", minHeight: 44 }}
-            aria-disabled={!correction.trim()}
-            title={!correction.trim() ? "Type a corrected answer first" : undefined}
           >
             <PenLine size={16} aria-hidden="true" focusable="false" />
             Save correction
           </button>
           <button
             onClick={() => doAction("reject")}
-            className="inline-flex items-center justify-center gap-2 rounded-[10px] px-4 text-[14px] font-semibold"
+            disabled={submitting}
+            className="inline-flex items-center justify-center gap-2 rounded-[10px] px-4 text-[14px] font-semibold disabled:opacity-50"
             style={{ background: "#fff", color: "var(--red)", border: "1px solid var(--line)", minHeight: 44 }}
           >
             <X size={16} aria-hidden="true" focusable="false" />
@@ -148,7 +178,7 @@ export default function ReviewCaseCard({
           </button>
         </div>
         <p className="text-[13px]" style={{ color: "var(--muted)" }}>
-          Acting as {reviewer || "reviewer1"}. Decisions appear in Chat after Refresh.
+          Reviewing as {reviewer}. Prototype review is for educational workflow verification, not certified clinical sign-off.
         </p>
       </div>
     </article>

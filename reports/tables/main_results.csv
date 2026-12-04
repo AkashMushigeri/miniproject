@@ -1,0 +1,9 @@
+dataset,setup,n_total,n_released,accuracy_all,accuracy_released,coverage,escalation_rate,abstention_rate,UCER,high_conf_wrong_count,precision_macro,recall_macro,f1_macro,brier_score,ece,avg_latency_ms
+MedMCQA-HeldOut,Tier 1 baseline,800,800,0.375,0.375,1.0,0.0,0.0,0.0375,30,0.3661,0.3698,0.3668,0.2472,0.1711,11.96
+MedMCQA-HeldOut,Tier 1 + confidence gating,800,95,0.375,0.7053,0.1187,0.8812,0.0,0.035,28,0.3661,0.3698,0.3668,0.2472,0.1711,11.96
+MedMCQA-HeldOut,Tier 1 + Tier 2 verification,800,800,0.3762,0.3762,1.0,0.0,0.0,0.01,8,0.3706,0.3722,0.3687,0.2135,0.0499,24.79
+MedMCQA-HeldOut,ConfiRoute routing,800,101,0.3738,0.703,0.1263,0.8738,0.1512,0.0375,30,0.3588,0.3561,0.3549,0.2531,0.1732,32.58
+MedQA-External,Tier 1 baseline,400,400,0.2475,0.2475,1.0,0.0,0.0,0.01,4,0.2499,0.2512,0.248,0.2531,0.1976,13.7
+MedQA-External,Tier 1 + confidence gating,400,6,0.2475,0.5,0.015,0.985,0.0,0.0075,3,0.2499,0.2512,0.248,0.2531,0.1976,13.7
+MedQA-External,Tier 1 + Tier 2 verification,400,400,0.2325,0.2325,1.0,0.0,0.0,0.0,0,0.235,0.2343,0.2324,0.1963,0.1155,30.78
+MedQA-External,ConfiRoute routing,400,16,0.2475,0.25,0.04,0.96,0.0025,0.03,12,0.2501,0.2522,0.2486,0.2543,0.1995,29.53

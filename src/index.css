@@ -118,6 +118,8 @@ aside *:focus-visible,
 button,
 select,
 input[type="text"],
+input[type="email"],
+input[type="password"],
 input[type="number"],
 textarea,
 summary {
@@ -131,6 +133,8 @@ button:has(svg:only-child) {
 }
 select,
 input[type="text"],
+input[type="email"],
+input[type="password"],
 input[type="number"] {
   min-height: 44px;
 }

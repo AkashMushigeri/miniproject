@@ -3,7 +3,7 @@ import { Download } from "lucide-react";
 import type { Case } from "../types";
 import MetricCard from "../components/MetricCard";
 import ReviewCaseCard from "./ReviewCaseCard";
-import { downloadCSV } from "../lib/mockBackend";
+import { downloadSafeCSV } from "../lib/api";
 
 type TabKey = "waiting" | "resolved" | "log";
 
@@ -14,16 +14,26 @@ export default function ReviewQueuePage({
 }: {
   cases: Case[];
   reviewer: string;
-  onReview: (id: number, d: "approve" | "edit" | "reject", edited: string | null, note: string) => void;
+  onReview: (id: number, d: "approve" | "edit" | "reject", edited: string | null, note: string) => Promise<void>;
 }) {
   const [tab, setTab] = useState<TabKey>("waiting");
+  const [toast, setToast] = useState<string | null>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const handleCardAction = async (
+    id: number,
+    d: "approve" | "edit" | "reject",
+    edited: string | null,
+    note: string
+  ) => {
+    await onReview(id, d, edited, note);
+    setToast(`Case ${id} ${d === "approve" ? "approved" : d === "edit" ? "corrected" : "rejected"} — saved to database.`);
+  };
 
   const waiting = cases.filter((c) => c.status === "pending").sort((a, b) => a.score - b.score);
   const resolved = cases.filter((c) => c.status === "resolved").sort((a, b) => +new Date(b.ts) - +new Date(a.ts));
   const corrections = resolved.filter((c) => c.review && (c.review.decision === "edit" || c.review.decision === "reject"));
 
-  const correctedOrRejected = corrections.length;
   const tabs: { k: TabKey; label: string }[] = [
     { k: "waiting", label: `Waiting (${waiting.length})` },
     { k: "resolved", label: `Resolved (${resolved.length})` },
@@ -44,12 +54,12 @@ export default function ReviewQueuePage({
   };
 
   const downloadCorrections = () => {
-    downloadCSV(
+    downloadSafeCSV(
       "corrections.csv",
       corrections.map((c) => ({
         id: c.id,
         question: c.question,
-        ai_draft: c.tier2_answer ?? c.tier1_answer,
+        ai_draft: c.tier2_answer ?? c.tier1_answer ?? "",
         score: c.score.toFixed(2),
         decision: c.review?.decision ?? "",
         final_answer: c.final_answer ?? "",
@@ -66,14 +76,24 @@ export default function ReviewQueuePage({
         Review queue
       </h1>
       <p className="mt-2 max-w-[62ch] text-[16px]" style={{ color: "var(--muted)" }}>
-        Cases the system was not sure about. Approve the draft, correct it, or reject it.
+        Escalated, low-confidence, and high-risk cases stored in SQLite. Approve, correct, or reject drafts with an audit trail.
       </p>
 
       <div className="mt-[28px] flex min-w-0 flex-col gap-5">
+        {toast && (
+          <div
+            className="rounded-[10px] px-4 py-3 text-[14px] font-medium"
+            style={{ background: "var(--green-tint)", border: "1px solid var(--green)", color: "var(--ink)" }}
+            role="status"
+            aria-live="polite"
+          >
+            {toast}
+          </div>
+        )}
         <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap">
           <MetricCard value={String(waiting.length)} label="Waiting for review" />
           <MetricCard value={String(resolved.length)} label="Resolved" />
-          <MetricCard value={String(correctedOrRejected)} label="Corrected or rejected" />
+          <MetricCard value={String(corrections.length)} label="Corrected or rejected" />
         </div>
 
         <div className="flex min-w-0 flex-wrap gap-2" role="tablist" aria-label="Queue tabs">
@@ -119,7 +139,7 @@ export default function ReviewQueuePage({
               </div>
             ) : (
               waiting.map((c) => (
-                <ReviewCaseCard key={c.id} c={c} reviewer={reviewer} onAction={onReview} />
+                <ReviewCaseCard key={c.id} c={c} reviewer={reviewer} onAction={handleCardAction} />
               ))
             )}
           </div>
@@ -159,7 +179,7 @@ export default function ReviewQueuePage({
                       <td className="px-4 py-3 tabular-nums">{c.id}</td>
                       <td className="max-w-[240px] px-4 py-3" style={{ overflowWrap: "break-word" }}>{c.question}</td>
                       <td className="max-w-[200px] px-4 py-3" style={{ color: "var(--muted)", overflowWrap: "break-word" }}>
-                        {c.tier2_answer ?? c.tier1_answer}
+                        {c.tier2_answer ?? c.tier1_answer ?? "—"}
                       </td>
                       <td className="px-4 py-3">
                         {c.review?.decision === "approve"
@@ -188,7 +208,7 @@ export default function ReviewQueuePage({
           <div id="panel-log" role="tabpanel" aria-labelledby="tab-log" className="flex min-w-0 flex-col gap-4" tabIndex={0}>
             <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="min-w-0 text-[14px]" style={{ color: "var(--muted)" }}>
-                Only edits and rejections are listed here. These rows train the next review round.
+                Edits and rejections recorded for auditability. Reviewer edits are not auto-trained without curation.
               </p>
               <button
                 onClick={downloadCorrections}
@@ -228,7 +248,7 @@ export default function ReviewQueuePage({
                         <td className="px-4 py-3">{c.id}</td>
                         <td className="max-w-[260px] px-4 py-3" style={{ overflowWrap: "break-word" }}>{c.question}</td>
                         <td className="max-w-[200px] px-4 py-3" style={{ color: "var(--muted)", overflowWrap: "break-word" }}>
-                          {c.tier2_answer ?? c.tier1_answer}
+                          {c.tier2_answer ?? c.tier1_answer ?? "—"}
                         </td>
                         <td className="px-4 py-3">{c.review?.decision === "edit" ? "Corrected" : "Rejected"}</td>
                         <td className="max-w-[220px] px-4 py-3" style={{ overflowWrap: "break-word" }}>{c.final_answer ?? "—"}</td>

@@ -1,0 +1,44 @@
+{
+  "generated_at": "2026-12-03T18:12:11.708820+00:00",
+  "seed": 42,
+  "datasets": {
+    "medmcqa": {
+      "raw_train": 50000,
+      "raw_validation": 4183,
+      "train": 18750,
+      "val": 3125,
+      "cal": 3125,
+      "heldout_test": 2800,
+      "subject_distribution_train": {
+        "Pharmacology": 1491,
+        "Surgery": 3387,
+        "Medicine": 6590,
+        "Anatomy": 1424,
+        "General": 3133,
+        "Pediatrics": 796,
+        "Physiology": 1929
+      }
+    },
+    "medqa": {
+      "medqa_test": 1273,
+      "medqa_train": 10178
+    },
+    "pubmedqa": {
+      "train": 500,
+      "test": 500,
+      "label_distribution_train": {
+        "yes": 276,
+        "no": 169,
+        "maybe": 55
+      },
+      "label_distribution_test": {
+        "yes": 276,
+        "no": 169,
+        "maybe": 55
+      }
+    },
+    "medlineplus": {
+      "topics_cleaned": 1017
+    }
+  }
+}
