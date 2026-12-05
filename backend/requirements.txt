@@ -20,3 +20,4 @@ datasets==3.2.0
 huggingface-hub==0.27.1
 pytest==8.3.4
 playwright==1.49.1
+PYTHON_VERSION==3.11.11
