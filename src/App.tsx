@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AppSettings, AuthUser, Case } from "./types";
 import {
+  API_BASE,
   EXAMPLES,
   api,
   ApiError,
@@ -194,7 +195,9 @@ export default function App() {
         } else if (err instanceof ApiError) {
           setError(err.message);
         } else {
-          setError("Could not reach the ConfiRoute backend API at http://localhost:8000.");
+          setError(
+            `Could not reach the ConfiRoute backend API (${API_BASE || "VITE_API_BASE_URL not configured"}).`
+          );
         }
       } finally {
         setPending(false);

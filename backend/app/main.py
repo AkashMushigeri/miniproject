@@ -31,8 +31,13 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    allowed_origins = {
-        settings.FRONTEND_ORIGIN,
+    configured_origins = {
+        origin.strip().rstrip("/")
+        for origin in settings.FRONTEND_ORIGIN.split(",")
+        if origin.strip()
+    }
+    allowed_origins = configured_origins | {
+        "https://confiroute-miniproject.vercel.app",
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:4173",

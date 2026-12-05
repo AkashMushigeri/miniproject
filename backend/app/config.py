@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     ENABLE_EXTERNAL_AI: bool = False
 
     ARTIFACTS_DIR: str = str(PROJECT_ROOT / "artifacts")
+    ARTIFACTS_BASE_URL: str = ""
+    ARTIFACTS_AUTH_TOKEN: str = ""
     REPORTS_DIR: str = str(PROJECT_ROOT / "reports")
     DATA_DIR: str = str(PROJECT_ROOT / "data")
 

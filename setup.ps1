@@ -11,7 +11,7 @@ if (-not (Test-Path ".venv")) {
 
 Write-Host "[3/4] Installing backend & ML dependencies..." -ForegroundColor Cyan
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
 
 if (-not (Test-Path ".env")) {
     Write-Host "[4/4] Creating .env from .env.example with fresh JWT secret..." -ForegroundColor Cyan

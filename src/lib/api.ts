@@ -10,9 +10,15 @@ import type {
   UserRole,
 } from "../types";
 
-export const API_BASE =
-  ((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_URL) ||
-  "http://localhost:8000";
+const viteEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+const configuredApiBase = (viteEnv?.VITE_API_BASE_URL || viteEnv?.VITE_API_URL || "")
+  .trim()
+  .replace(/\/+$/, "");
+const isLocalHost =
+  typeof window !== "undefined" &&
+  (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+
+export const API_BASE = configuredApiBase || (isLocalHost ? "http://localhost:8000" : "");
 
 const TOKEN_KEY = "confiroute_auth_token";
 const USER_KEY = "confiroute_auth_user";
@@ -115,6 +121,12 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (!API_BASE) {
+    throw new ApiError(
+      "Backend API URL is not configured. Set VITE_API_BASE_URL in environment variables.",
+      0
+    );
+  }
   const token = getStoredToken();
   const headers = new Headers(init.headers);
   if (!headers.has("Content-Type") && init.body && typeof init.body === "string") {
@@ -207,6 +219,12 @@ export const api = {
     }),
 
   async downloadExportCsv(): Promise<void> {
+    if (!API_BASE) {
+      throw new ApiError(
+        "Backend API URL is not configured. Set VITE_API_BASE_URL in environment variables.",
+        0
+      );
+    }
     const token = getStoredToken();
     const resp = await fetch(`${API_BASE}/api/dashboard/export`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},

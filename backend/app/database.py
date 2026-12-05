@@ -1,4 +1,4 @@
-"""SQLite database engine, session management, and versioned initialization."""
+"""Database engine (SQLite or PostgreSQL), session management, and versioned initialization."""
 
 from datetime import datetime, timezone
 from sqlalchemy import create_engine, event
@@ -8,10 +8,20 @@ from backend.app.config import get_settings
 
 settings = get_settings()
 
-connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {}
-engine = create_engine(settings.DATABASE_URL, connect_args=connect_args, future=True)
+database_url = settings.DATABASE_URL.strip()
+if database_url.startswith("postgres://"):
+    database_url = "postgresql://" + database_url[len("postgres://"):]
 
-if settings.DATABASE_URL.startswith("sqlite"):
+is_sqlite = database_url.startswith("sqlite")
+connect_args = {"check_same_thread": False} if is_sqlite else {}
+engine_kwargs = {"connect_args": connect_args, "future": True}
+if not is_sqlite:
+    engine_kwargs["pool_pre_ping"] = True
+    engine_kwargs["pool_recycle"] = 300
+
+engine = create_engine(database_url, **engine_kwargs)
+
+if is_sqlite:
     @event.listens_for(engine, "connect")
     def _set_sqlite_pragma(dbapi_connection, _connection_record):
         cursor = dbapi_connection.cursor()

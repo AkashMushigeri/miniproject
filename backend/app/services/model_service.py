@@ -10,6 +10,7 @@ from backend.app.config import get_settings
 from backend.app.models.audit import Setting
 from backend.app.models.case import Case
 from backend.app.schemas import CaseResponse, EvidenceItem, MCQOptions, ReviewSummary, SignalScores
+from backend.app.services.artifact_service import ensure_artifacts
 from ml.inference import ConfiRouteModelBundle
 from ml.routing import RoutingThresholds
 
@@ -23,6 +24,12 @@ def get_model_bundle(force_reload: bool = False) -> ConfiRouteModelBundle:
     with _lock:
         if _bundle is None or force_reload:
             settings = get_settings()
+            if settings.ARTIFACTS_BASE_URL.strip():
+                ensure_artifacts(
+                    artifacts_dir=settings.ARTIFACTS_DIR,
+                    base_url=settings.ARTIFACTS_BASE_URL,
+                    auth_token=settings.ARTIFACTS_AUTH_TOKEN,
+                )
             b = ConfiRouteModelBundle(settings.ARTIFACTS_DIR)
             b.load()
             _bundle = b
