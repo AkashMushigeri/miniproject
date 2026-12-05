@@ -64,7 +64,7 @@ def ask_question(
         subject=payload.subject,
         route=result.route,
         confidence_band=result.band,
-        risk_flag=result.risk_flag,
+        risk_flag=bool(result.risk_flag),
         risk_reason=result.risk_reason,
         status=result.status,
         final_answer=result.final_answer,
@@ -90,10 +90,10 @@ def ask_question(
             model_version=result.model_version,
             tier=1,
             predicted_answer=result.tier1_answer,
-            confidence=result.score,
+            confidence=float(result.score),
             signals_json=json.dumps(t1_signals_payload, ensure_ascii=False),
             evidence_json=json.dumps(result.evidence, ensure_ascii=False),
-            latency_ms=result.latency_ms if result.tier_used == 1 else round(result.latency_ms * 0.45, 2),
+            latency_ms=float(result.latency_ms if result.tier_used == 1 else round(result.latency_ms * 0.45, 2)),
             created_at=now,
         )
     )

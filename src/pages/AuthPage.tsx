@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowLeft, Loader2, ShieldCheck } from "lucide-react";
 import type { AuthUser } from "../types";
-import { api, ApiError, saveSession } from "../lib/api";
+import { api, API_BASE, ApiError, saveSession } from "../lib/api";
 
 interface AuthPageProps {
   onAuthenticated: (user: AuthUser) => void;
@@ -32,7 +32,9 @@ export default function AuthPage({ onAuthenticated, onBackToLanding }: AuthPageP
       if (err instanceof ApiError) {
         setError(err.message);
       } else {
-        setError("Unable to reach the ConfiRoute backend at http://localhost:8000.");
+        setError(
+          `Unable to reach the ConfiRoute backend (${API_BASE || "VITE_API_BASE_URL not configured"}).`
+        );
       }
     } finally {
       setLoading(false);
