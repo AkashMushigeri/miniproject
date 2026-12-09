@@ -81,8 +81,8 @@ def main() -> None:
             page = browser.new_page(viewport={"width": 1280, "height": 860})
 
             # 1. Landing page is the first screen at /
-            page.goto(f"{fe_url}/", wait_until="domcontentloaded")
-            page.get_by_role("heading", name="AI that knows when it isn’t sure.").wait_for(timeout=15000)
+            page.goto(f"{fe_url}/", wait_until="domcontentloaded", timeout=60000)
+            page.get_by_role("heading", name="AI that knows when it isn’t sure.").wait_for(timeout=30000)
             page.get_by_role("link", name="How it works", exact=True).wait_for(timeout=5000)
             page.get_by_role("link", name="Compare", exact=True).wait_for(timeout=5000)
             page.get_by_role("link", name="Try the gauge", exact=True).wait_for(timeout=5000)

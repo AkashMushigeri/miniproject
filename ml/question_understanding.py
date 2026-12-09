@@ -35,6 +35,8 @@ MEDICAL_SYNONYMS: dict[str, list[str]] = {
     "anaemia": ["anemia", "low hemoglobin"],
     "arthritis": ["joint pain", "joint inflammation", "osteoarthritis", "rheumatoid"],
     "cholesterol": ["hyperlipidemia", "lipids", "ldl", "hdl", "triglycerides"],
+    "hdl": ["good cholesterol", "high density lipoprotein"],
+    "ldl": ["bad cholesterol", "low density lipoprotein"],
     "obesity": ["overweight", "body mass index", "bmi"],
     "depression": ["major depressive disorder", "mood disorder"],
     "anxiety": ["anxiety disorder", "panic"],
@@ -57,26 +59,45 @@ MEDICAL_SYNONYMS: dict[str, list[str]] = {
     "pellagra": ["niacin", "vitamin b3"],
     "beriberi": ["thiamine", "vitamin b1"],
     "painkiller": ["analgesic", "nsaid", "acetaminophen", "paracetamol", "ibuprofen"],
-    "paracetamol": ["acetaminophen"],
-    "acetaminophen": ["paracetamol"],
+    "paracetamol": ["acetaminophen", "pain reliever", "fever reducer"],
+    "acetaminophen": ["paracetamol", "pain reliever"],
+    "ibuprofen": ["nsaid", "anti-inflammatory", "pain reliever"],
+    "metformin": ["diabetes medication", "biguanide", "blood glucose"],
+    "telemedicine": ["telehealth", "virtual care", "remote healthcare"],
+    "telehealth": ["telemedicine", "remote healthcare"],
+    "ecg": ["electrocardiogram", "ekg", "heart electrical"],
+    "ekg": ["electrocardiogram", "ecg", "heart electrical"],
+    "cbc": ["complete blood count", "blood count tests", "red blood cells", "white blood cells"],
+    "complete blood count": ["cbc", "blood count tests"],
+    "tachycardia": ["fast heart rate", "arrhythmia", "beats per minute"],
+    "bradycardia": ["slow heart rate", "arrhythmia"],
+    "dna": ["deoxyribonucleic acid", "genes", "genetic disorders"],
+    "sleep": ["healthy sleep", "sleep disorders"],
+    "viral": ["viral infections", "virus", "viruses"],
+    "bacterial": ["bacterial infections", "bacteria"],
+    "burn": ["burns", "minor burn", "first aid"],
+    "first aid": ["minor burn", "injuries", "emergency care"],
 }
 
 # Domain-indicative medical vocabulary (covers consumer health + clinical + biomedical terms)
 MEDICAL_VOCAB_RE = re.compile(
     r"\b("
-    r"disease|illness|disorder|syndrome|condition|symptom|symptoms|sign|signs|diagnosis|diagnose|"
+    r"disease|diseases|illness|disorder|disorders|syndrome|condition|conditions|symptom|symptoms|sign|signs|diagnosis|diagnose|"
     r"treatment|treat|treated|untreated|therapy|medication|medicine|medicines|drug|drugs|pill|dose|dosage|"
     r"prevent|prevention|prevented|complication|complications|risk\s+factor|prognosis|screening|test|tests|"
-    r"diabetes|insulin|glucose|blood\s+sugar|hypertension|blood\s+pressure|cholesterol|asthma|cancer|tumor|"
-    r"infection|infections|virus|viral|bacteria|bacterial|fungal|antibiotic|vaccine|vaccination|immunization|"
+    r"diabetes|insulin|glucose|blood\s+sugar|hypertension|blood\s+pressure|cholesterol|hdl|ldl|asthma|cancer|tumor|"
+    r"infection|infections|virus|viral|bacteria|bacterial|fungal|antibiotic|antibiotics|vaccine|vaccination|immunization|"
     r"fever|cough|pain|ache|headache|migraine|nausea|vomiting|diarrhea|constipation|fatigue|dizziness|"
-    r"rash|swelling|inflammation|bleeding|fracture|injury|wound|allergy|allergic|anaphylaxis|"
-    r"heart|cardiac|lung|pulmonary|liver|hepatic|kidney|renal|brain|neuro|nerve|stomach|gastric|bowel|"
-    r"blood|anemia|anaemia|thyroid|hormone|pancreas|immune|autoimmune|pregnancy|gestational|pediatric|"
-    r"vitamin|deficiency|scurvy|rickets|anemia|obesity|arthritis|osteoporosis|stroke|seizure|epilepsy|"
-    r"depression|anxiety|mental\s+health|sleep\s+apnea|insomnia|covid|tuberculosis|malaria|dengue|"
-    r"pneumonia|bronchitis|ulcer|hepatitis|cirrhosis|dialysis|chemotherapy|surgery|surgical|biopsy|"
-    r"mri|ct\s+scan|x[- ]?ray|ecg|ekg|a1c|hba1c|bmi|clinic|doctor|physician|healthcare|health\s+care|"
+    r"rash|swelling|inflammation|bleeding|fracture|injury|injuries|wound|allergy|allergic|anaphylaxis|"
+    r"heart|cardiac|tachycardia|bradycardia|arrhythmia|lung|pulmonary|liver|hepatic|kidney|kidneys|renal|brain|neuro|nerve|"
+    r"stomach|gastric|bowel|blood|anemia|anaemia|thyroid|hormone|pancreas|immune|immunity|autoimmune|pregnancy|gestational|pediatric|"
+    r"vitamin|deficiency|scurvy|rickets|obesity|arthritis|osteoporosis|stroke|tia|seizure|epilepsy|"
+    r"depression|anxiety|mental\s+health|sleep|sleep\s+apnea|insomnia|dehydration|gerd|acid\s+reflux|"
+    r"covid|tuberculosis|malaria|dengue|pneumonia|bronchitis|ulcer|hepatitis|cirrhosis|dialysis|chemotherapy|surgery|surgical|biopsy|"
+    r"paracetamol|acetaminophen|ibuprofen|aspirin|metformin|amoxicillin|omeprazole|statin|statins|antihistamine|"
+    r"dna|rna|gene|genes|genetic|genetics|protein|metabolism|organ|organs|tissue|first\s+aid|burn|burns|sprain|cpr|choking|"
+    r"mri|ct\s+scan|x[- ]?ray|ecg|ekg|electrocardiogram|cbc|complete\s+blood\s+count|a1c|hba1c|bmi|"
+    r"telemedicine|telehealth|clinic|doctor|physician|healthcare|health\s+care|health|"
     r"medical|clinical|patient|anatomy|physiology|pharmacology|pathology|artery|vein|muscle|bone|cell|cells|"
     r"side\s+effect|side\s+effects|overdose|poisoning|suicide|self[- ]?harm|chest\s+pain|shortness\s+of\s+breath"
     r")\b",
@@ -101,12 +122,14 @@ _CONVERSATIONAL_NOISE_WORDS = {
     "tell", "explain", "describe", "define", "simple", "language", "terms", "words", "plain",
     "easy", "understand", "please", "kindly", "help", "know", "want", "need", "happens", "happen",
     "difference", "between", "compare", "comparison", "versus", "vs", "common", "usual", "main",
-    "possible", "potential", "causes", "cause", "symptoms", "symptom", "signs", "prevent", "prevented",
-    "prevention", "avoid", "treated", "treat", "treatment", "treatments", "manage", "managed",
-    "complications", "complication", "effect", "effects", "mean", "meaning", "means", "briefly",
-    "detail", "details", "information", "info", "overview", "summary", "about", "regarding",
-    "type", "types", "form", "forms", "someone", "person", "people", "body", "get", "getting",
+    "possible", "potential", "reasons", "reason", "causes", "cause", "symptoms", "symptom", "signs",
+    "warning", "prevent", "prevented", "prevention", "avoid", "treated", "treat", "treatment", "treatments",
+    "manage", "managed", "complications", "complication", "effect", "effects", "side", "mean", "meaning",
+    "means", "briefly", "detail", "details", "information", "info", "overview", "summary", "about", "regarding",
+    "type", "types", "form", "forms", "someone", "person", "people", "body", "human", "get", "getting",
     "when", "lacks", "lack", "missing", "low", "enough", "diet", "their", "they", "them",
+    "role", "benefits", "benefit", "function", "functions", "purpose", "purposes", "used", "use", "using",
+    "work", "works", "working", "done", "relate", "relates", "related", "home", "health", "healthcare",
     "it", "its", "this", "that", "these", "those", "such", "same", "above", "previous",
 }
 
@@ -153,9 +176,10 @@ def _strip_conversational_wrappers(q: str) -> str:
         r"^(?:can\s+you\s+|could\s+you\s+|please\s+)?(?:explain|describe|tell\s+me\s+about|define|give\s+an\s+overview\s+of)\s+",
         r"^(?:what\s+is\s+the\s+difference\s+between|compare|contrast)\s+",
         r"^(?:what\s+happens\s+(?:if|when))\s+",
+        r"^(?:what\s+(?:is|are)\s+(?:the\s+|its\s+|their\s+)?(?:possible\s+|common\s+|main\s+|early\s+)?(?:reasons\s+for|causes\s+of|symptoms\s+of|signs\s+of|warning\s+signs\s+of|complications\s+of|treatments\s+for|risk\s+factors\s+for|benefits\s+of|role\s+of|function\s+of|purpose\s+of))\s+",
         r"^(?:what\s+(?:is|are)\s+(?:the\s+|its\s+|their\s+)?(?:common\s+|main\s+|early\s+)?(?:symptoms|signs|causes|complications|treatments|risk\s+factors)\s*(?:of|for)?)\s*",
         r"^(?:what\s+(?:causes|triggers|leads\s+to))\s+",
-        r"^(?:how\s+(?:can|do|to)\s+(?:i|we|you|one)?\s*(?:prevent|avoid|manage|treat|diagnose|reduce\s+(?:the\s+)?risk\s+of)?\s*)",
+        r"^(?:how\s+(?:can|do|does|to)\s+(?:(?:i|we|you|one|someone)\b\s*)?(?:prevent|avoid|manage|treat|diagnose|reduce\s+(?:the\s+)?risk\s+of)?\s*)",
         r"^(?:how\s+(?:is|are))\s+",
         r"^(?:what\s+(?:is|are))\s+",
     ]
@@ -163,16 +187,28 @@ def _strip_conversational_wrappers(q: str) -> str:
         s2 = re.sub(pat, "", s, flags=re.IGNORECASE).strip()
         if len(s2) >= 0 and s2 != s:
             s = s2
-    # Remove trailing modifiers
+    # Remove trailing multi-intent lists and conversational modifiers
     s = re.sub(
-        r"\s+(?:in\s+simple\s+(?:language|terms|words)|simply|briefly|in\s+detail|"
-        r"in\s+(?:their|the|a|your)\s+diet|"
-        r"(?:is|are)\s+not\s+treated|if\s+untreated|be\s+prevented|be\s+treated|"
-        r"and\s+what\s+are\s+its\s+symptoms|and\s+its\s+symptoms|treated|prevented|diagnosed|managed)$",
+        r"(?:,?\s+(?:and\s+)?(?:its\s+|their\s+)?(?:symptoms|causes|prevention|complications|treatments|side\s+effects))+$",
         "",
         s,
         flags=re.IGNORECASE,
     ).strip()
+    s = re.sub(
+        r"\s+(?:in\s+simple\s+(?:language|terms|words)|simply|briefly|in\s+detail|"
+        r"in\s+(?:their|the|a|your)\s+(?:diet|human\s+body|body|healthcare)|"
+        r"for\s+health|at\s+home(?:\s+with\s+first\s+aid)?|"
+        r"works?(?:\s+in\s+(?:the\s+|human\s+)?body)?|"
+        r"(?:is|are)\s+not\s+treated|if\s+untreated|be\s+prevented|be\s+treated|"
+        r"used\s+for(?:\s+and\s+what\s+are\s+its\s+common\s+side\s+effects)?|"
+        r"and\s+what\s+(?:does\s+it\s+mean|is\s+it\s+done|why\s+is\s+it\s+done|are\s+its\s+(?:common\s+side\s+effects|symptoms))|"
+        r"and\s+(?:why\s+is\s+it\s+done|how\s+(?:can\s+it\s+be\s+managed|does\s+it\s+relate\s+to\s+[^?]+))|"
+        r"and\s+its\s+symptoms|treated|prevented|diagnosed|managed)$",
+        "",
+        s,
+        flags=re.IGNORECASE,
+    ).strip()
+    s = re.sub(r"^(?:a|an|the)\s+", "", s, flags=re.IGNORECASE).strip()
     return s
 
 
@@ -211,8 +247,8 @@ def detect_intents(question: str, nlp_models: dict[str, Any] | None = None) -> t
         intents.append("comparison")
     if (
         re.search(
-            r"\b(?:what\s+(?:is|are)\s+(?!(?:the|its|their)\s+(?:common\s+|main\s+|early\s+)?(?:symptoms|signs|causes|complications|treatments|risk\s+factors|side\s+effects)\b)|"
-            r"define|meaning\s+of|explain|tell\s+me\s+about|overview\s+of)\b",
+            r"\b(?:what\s+(?:is|are)\s+(?!(?:the|its|their)\s+(?:possible\s+|common\s+|main\s+|early\s+)?(?:reasons|symptoms|signs|warning\s+signs|causes|complications|treatments|risk\s+factors|side\s+effects)\b)|"
+            r"define|meaning\s+of|what\s+does\s+.+\s+mean|explain|tell\s+me\s+about|overview\s+of|function\s+of|role\s+of|benefits\s+of|how\s+(?:do|does)\s+.+\s+work)\b",
             ql,
         )
         and "comparison" not in intents
@@ -220,17 +256,17 @@ def detect_intents(question: str, nlp_models: dict[str, Any] | None = None) -> t
         intents.append("definition")
     if re.search(r"\b(symptom|symptoms|sign|signs|feel\s+like|warning\s+signs|manifestations)\b", ql):
         intents.append("symptoms")
-    if re.search(r"\b(cause|causes|caused\s+by|why\s+does|etiology|risk\s+factors|trigger)\b", ql) and not is_which_specific:
+    if re.search(r"\b(cause|causes|caused\s+by|reasons?\s+for|why\s+does|etiology|risk\s+factors|trigger|triggers)\b", ql) and not is_which_specific:
         intents.append("causes")
     if re.search(r"\b(prevent|prevented|prevention|avoid|reduce\s+(?:the\s+)?risk|lower\s+risk)\b", ql):
         intents.append("prevention")
     if re.search(r"\b(complication|complications|untreated|not\s+treated|long[- ]?term\s+effect|if\s+ignored|danger|dangers)\b", ql):
         intents.append("complications")
-    if re.search(r"\b(treat|treated|treatment|treatments|manage|management|therapy|cure|medicine|medicines|medication|medications|drug|drugs)\b", ql) and not re.search(
+    if re.search(r"\b(treat|treated|treatment|treatments|manage|management|managed|therapy|cure|medicine|medicines|medication|medications|drug|drugs|used\s+for|side\s+effects?|first\s+aid)\b", ql) and not re.search(
         r"\b(not\s+treated|untreated)\b", ql
     ):
         intents.append("treatment")
-    if re.search(r"\b(diagnos|screening|screen|blood\s+test|tests\s+for|detected|how\s+do\s+doctors\s+test)\b", ql):
+    if re.search(r"\b(diagnos|screening|screen|blood\s+test|tests\s+for|test\s+used\s+for|why\s+is\s+it\s+done|detected|how\s+do\s+doctors\s+test)\b", ql):
         intents.append("diagnosis")
 
     if not intents and nlp_models and nlp_models.get("intent_clf") is not None:
@@ -354,6 +390,8 @@ def analyze_question(
 
     if followup_topic and not raw_topic_toks:
         core_topic = followup_topic
+    elif comp_entities:
+        core_topic = f"{comp_entities[0]} {comp_entities[1]}"
     else:
         core_topic = _strip_conversational_wrappers(effective)
         if not core_topic or len(core_topic) < 2:

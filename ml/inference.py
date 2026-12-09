@@ -199,20 +199,22 @@ class ConfiRouteModelBundle:
         idf_arr = self.tfidf_vec.idf_
         q_idf_weights = {t: float(idf_arr[vocab[t]]) for t in q_toks if t in vocab}
         total_q_idf = sum(q_idf_weights.values()) or max(1.0, float(len(q_toks)))
+        top_idf_tok = max(q_idf_weights, key=lambda k: q_idf_weights[k]) if q_idf_weights else None
+        require_key_tok = bool(top_idf_tok and q_idf_weights[top_idf_tok] >= 5.5)
 
         candidates: list[tuple[float, str]] = []
         seen: set[str] = set()
-        for doc_rank, hit in enumerate(hits[:5]):
+        for doc_rank, hit in enumerate(hits[:8]):
             doc = hit[2]
             raw_text = doc.get("text", "")
             is_mlp = str(doc.get("source", "")).startswith("MedlinePlus")
             sents = re.split(r"(?<=[.!?])\s+|\n+", raw_text)
             for s in sents:
                 s_clean = " ".join(s.split()).strip()
-                if len(s_clean) < 20 or len(s_clean) > 420:
+                s_clean = re.sub(r"^(Explanation|Answer|Ans)\s*[:\-]\s*", "", s_clean, flags=re.IGNORECASE).strip()
+                if len(s_clean) < 28 or len(s_clean.split()) < 5 or len(s_clean) > 420:
                     continue
-                s_clean = re.sub(r"^(Explanation|Answer):\s*", "", s_clean, flags=re.IGNORECASE)
-                if re.match(r"^\([A-D]\)\s", s_clean):
+                if re.match(r"^(?:\([A-D]\)\s|[A-D]\s*:|[:;\-])", s_clean):
                     continue
                 key = s_clean[:60].lower()
                 if key in seen:
@@ -228,6 +230,8 @@ class ConfiRouteModelBundle:
                 source_bonus = 0.10 if is_mlp else 0.0
                 rank_bonus = 0.05 if doc_rank == 0 else 0.0
                 score = 0.50 * sim + 0.45 * idf_recall + source_bonus + rank_bonus
+                if require_key_tok and top_idf_tok not in s_toks:
+                    score *= 0.45
                 if idf_recall > 0.15 or sim > 0.15:
                     candidates.append((score, s_clean))
         if not candidates:
@@ -444,7 +448,14 @@ class ConfiRouteModelBundle:
 
         score = round(0.4 * s1_display + 0.3 * s2 + 0.3 * s3, 4)
 
-        missing_ans = self._detect_missing_mcq_answer(question, options, q_hits, t1_feats)
+        # Combine TF-IDF and BM25 evidence hits for missing-option detection
+        ev_pool = list(q_hits)
+        seen_ev_ids = {h[2].get("doc_id") for h in ev_pool}
+        for bh in bm25_hits[:4]:
+            if bh[2].get("doc_id") not in seen_ev_ids:
+                ev_pool.append((bh[0], min(0.95, float(np.log1p(max(0.0, bh[1])) / 4.2)), bh[2]))
+                seen_ev_ids.add(bh[2].get("doc_id"))
+        missing_ans = self._detect_missing_mcq_answer(question, options, ev_pool, t1_feats)
         letters = ("A", "B", "C", "D")
         t1_letter = letters[pred_idx]
         t1_text = options[t1_letter]
@@ -585,9 +596,10 @@ class ConfiRouteModelBundle:
             prefer_medlineplus=True,
         )
 
-        # For comparison questions, also retrieve dedicated hits per entity so both sides appear
+        # For comparison questions, retrieve dedicated hits per entity and merge before scoring
         if qu.comparison_entities:
-            seen_ids = {h[2]["doc_id"] for h in hits}
+            ent_pool: list[tuple[int, float, dict, dict[str, float]]] = []
+            seen_ids: set[str] = set()
             for ent in qu.comparison_entities:
                 ent_hits = retrieve_hybrid(
                     queries=[ent],
@@ -605,11 +617,19 @@ class ConfiRouteModelBundle:
                 )
                 for eh in ent_hits:
                     if eh[2]["doc_id"] not in seen_ids:
-                        hits.append(eh)
+                        ent_pool.append(eh)
                         seen_ids.add(eh[2]["doc_id"])
+            for h in hits:
+                if h[2]["doc_id"] not in seen_ids:
+                    ent_pool.append(h)
+                    seen_ids.add(h[2]["doc_id"])
+            hits = sorted(ent_pool, key=lambda x: x[1], reverse=True)[:8]
 
         # Independent TF-IDF & BM25 lists for cross-retriever consistency S2
-        q_main = qu.retrieval_queries[0] if qu.retrieval_queries else qu.effective_question
+        if qu.comparison_entities:
+            q_main = f"{qu.comparison_entities[0]} {qu.comparison_entities[1]}"
+        else:
+            q_main = qu.retrieval_queries[0] if qu.retrieval_queries else qu.effective_question
         tfidf_hits = retrieve_tfidf(
             q_main, self.tfidf_vec, self.tfidf_mat, self.docs, top_k=5,
             exclude_fingerprint=exclude_fingerprint, prefer_medlineplus=True,
@@ -625,14 +645,23 @@ class ConfiRouteModelBundle:
         if hits:
             top_doc = hits[0][2]
             if self.nlp_models and self.nlp_models.get("relevance_clf") is not None:
+                if qu.comparison_entities and len(hits) >= 2:
+                    eval_doc = dict(top_doc)
+                    eval_doc["text"] = f"{hits[0][2].get('text', '')} {hits[1][2].get('text', '')}"
+                    eval_query = f"{qu.comparison_entities[0]} {qu.comparison_entities[1]}"
+                    eval_title = max(top_sig.get("title_match", 0.0), hits[1][3].get("title_match", 0.0))
+                else:
+                    eval_doc = top_doc
+                    eval_query = qu.core_topic
+                    eval_title = top_sig.get("title_match", 0.0)
                 feat = extract_passage_relevance_features(
-                    qu.core_topic,
+                    eval_query,
                     qu.core_entity_tokens,
-                    top_doc,
+                    eval_doc,
                     top_sig.get("tfidf", 0.0),
                     top_sig.get("bm25_norm", 0.0),
                     top_sig.get("lsa", 0.0),
-                    top_sig.get("title_match", 0.0),
+                    eval_title,
                     self.tfidf_vec,
                 )
                 rel_prob = float(
@@ -653,6 +682,10 @@ class ConfiRouteModelBundle:
         top_lsa = top_sig.get("lsa", 0.0)
         top_title = top_sig.get("title_match", 0.0)
         top_ent_cov = top_sig.get("entity_cov", 0.0)
+        if qu.comparison_entities and len(hits) >= 2 and qu.core_entity_tokens:
+            comb_toks = content_tokens(hits[0][2].get("text", "") + " " + hits[1][2].get("text", ""))
+            comb_cov = len(qu.core_entity_tokens & comb_toks) / max(1, len(qu.core_entity_tokens))
+            top_ent_cov = max(top_ent_cov, comb_cov)
 
         # S1: ML relevance probability blended with retrieval strength
         s1 = float(np.clip(0.65 * rel_prob + 0.35 * min(1.0, top_hybrid / 1.1), 0.05, 0.98)) if (hits and generated) else 0.08
@@ -756,6 +789,13 @@ class ConfiRouteModelBundle:
 
         if qu.is_followup and qu.followup_topic and status == "answered":
             reason = f"{reason} (Follow-up resolved using context topic: {qu.followup_topic}.)"
+        elif status == "pending" and not safety.risk_flag and not safety.clarification_needed and hits:
+            top_title_ref = hits[0][2].get("title", "")
+            if top_title_ref and hits[0][1] >= 0.45:
+                reason = (
+                    f"{reason} Related reference found: '{top_title_ref}' ({hits[0][2].get('source', 'Local KB')}). "
+                    "Consider rephrasing or asking a more specific question."
+                )
 
         latency_ms = round((time.perf_counter() - t0) * 1000, 2)
         return InferenceResult(

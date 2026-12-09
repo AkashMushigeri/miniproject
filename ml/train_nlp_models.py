@@ -287,7 +287,12 @@ def train_relevance_classifier(
     rng = random.Random(42)
     doc_by_id = {d["doc_id"]: (i, d) for i, d in enumerate(docs)}
     concept_map = semantic_art.get("concept_map")
-    mlp_indices = [i for i, d in enumerate(docs) if str(d.get("source", "")).startswith("MedlinePlus")]
+    mlp_indices = [
+        i
+        for i, d in enumerate(docs)
+        if str(d.get("source", "")).startswith("MedlinePlus")
+        or str(d.get("source", "")).startswith("ConfiRoute Clinical Reference")
+    ]
 
     def build_pairs(mcqa_rows: list[dict], n_mcqa: int, mlp_slice: list[int]) -> tuple[np.ndarray, np.ndarray]:
         items: list[tuple[str, set[str], int]] = []
@@ -423,7 +428,12 @@ def main() -> None:
     medmcqa_val = load_jsonl(PROCESSED_DIR / "medmcqa_val.jsonl")
     medmcqa_cal = load_jsonl(PROCESSED_DIR / "medmcqa_cal.jsonl")
     pubmedqa_train = load_jsonl(PROCESSED_DIR / "pubmedqa_train.jsonl")
-    mlp_docs = [d for d in docs if str(d.get("source", "")).startswith("MedlinePlus")]
+    mlp_docs = [
+        d
+        for d in docs
+        if str(d.get("source", "")).startswith("MedlinePlus")
+        or str(d.get("source", "")).startswith("ConfiRoute Clinical Reference")
+    ]
 
     print("[train_nlp] Training Medical Domain Classifier...")
     domain_clf, domain_metrics = train_domain_classifier(medmcqa_train, medmcqa_val, pubmedqa_train, mlp_docs)

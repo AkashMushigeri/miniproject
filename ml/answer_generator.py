@@ -11,13 +11,13 @@ from ml.features import content_tokens
 from ml.question_understanding import QuestionUnderstanding
 
 _INTENT_HEADING_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "definition": ("what is", "what are", "overview", "about"),
+    "definition": ("what is", "what are", "overview", "about", "how the", "main functions", "role of", "general uses"),
     "symptoms": ("symptom", "sign", "feel", "warning"),
     "causes": ("cause", "risk", "why", "trigger", "who is at risk", "who is more likely"),
-    "prevention": ("prevent", "delay", "lower your risk", "reduce", "avoid"),
-    "complications": ("complication", "health problem", "damage", "long-term", "untreated", "problems can"),
-    "treatment": ("treat", "medicine", "medication", "manage", "therapy", "care"),
-    "diagnosis": ("diagnos", "test", "screen", "check", "a1c"),
+    "prevention": ("prevent", "delay", "lower your risk", "reduce", "avoid", "better sleep"),
+    "complications": ("complication", "health problem", "damage", "long-term", "untreated", "problems can", "not getting enough"),
+    "treatment": ("treat", "medicine", "medication", "manage", "therapy", "care", "side effect", "used for", "first aid", "steps"),
+    "diagnosis": ("diagnos", "test", "screen", "check", "a1c", "why it is done"),
 }
 
 _EVALUATION_NOTE = (
@@ -59,6 +59,7 @@ def _score_section_for_intent(
     query_text: str,
     core_entity_tokens: set[str],
     tfidf_vec: Any,
+    is_single_section: bool = False,
 ) -> float:
     heading = (sec.get("heading") or "").lower()
     sec_text = f"{heading} {sec.get('text', '')}".strip()
@@ -72,12 +73,21 @@ def _score_section_for_intent(
             heading_bonus = 0.55
             break
 
+    if is_single_section and heading == "overview":
+        heading_bonus = max(heading_bonus, 0.45)
+
     # Special guard: for "definition", avoid matching "What are the symptoms/treatments/complications..."
     if intent == "definition":
-        if any(bad in heading for bad in ("symptom", "cause", "treatment", "complication", "prevent", "diagnos", "risk")):
+        if any(bad in heading for bad in ("symptom", "cause", "treatment", "complication", "prevent", "diagnos", "risk", "side effect", "schedule", "community immunity")):
             heading_bonus = 0.0
-        elif heading.startswith("what is ") or heading == "overview":
-            heading_bonus = 0.70
+        elif heading.startswith("what are the types"):
+            heading_bonus = 0.35
+        elif "immune response" in heading or "what are vaccines" in heading:
+            heading_bonus = 0.85
+        elif heading.startswith("what is ") or heading.startswith("how the") or heading.startswith("main functions") or heading.startswith("role of"):
+            heading_bonus = 0.80
+        elif heading.startswith("what are ") or heading == "overview":
+            heading_bonus = 0.65
 
     # Special guard: for "prevention", prefer "Can type 2..." or "How can I prevent..." over "What is..."
     if intent == "prevention" and "prevent" in heading:
@@ -109,17 +119,20 @@ def _pick_best_section_for_intent(
     best: tuple[float, dict[str, Any], dict] | None = None
     query_for_intent = f"{qu.core_topic} {intent}".strip()
 
-    for rank, (_, doc_score, doc, _) in enumerate(hits[:4]):
+    for rank, (_, doc_score, doc, sig) in enumerate(hits[:4]):
         sections = doc.get("sections") or []
         if not sections:
             continue
-        doc_rank_bonus = max(0.0, 0.16 - 0.04 * rank)
+        is_single = len(sections) == 1
+        base_rank = 0.32 if (rank == 0 and sig.get("title_match", 0.0) >= 0.75) else 0.16
+        doc_rank_bonus = max(0.0, base_rank - 0.08 * rank)
         for sec in sections:
             h_key = f"{doc.get('doc_id')}:{sec.get('heading', '').lower()}"
             if h_key in used_headings:
                 continue
-            sc = _score_section_for_intent(sec, intent, query_for_intent, qu.core_entity_tokens, tfidf_vec)
-            # For prevention/complications, allow specialized MedlinePlus docs (e.g., "How to Prevent Diabetes", "Diabetes Complications") to win
+            sc = _score_section_for_intent(
+                sec, intent, query_for_intent, qu.core_entity_tokens, tfidf_vec, is_single_section=is_single
+            )
             title_l = (doc.get("title") or "").lower()
             if intent == "prevention" and "prevent" in title_l:
                 sc += 0.25
@@ -132,7 +145,10 @@ def _pick_best_section_for_intent(
     if best and best[0] >= 0.35:
         h_key = f"{best[2].get('doc_id')}:{best[1].get('heading', '').lower()}"
         used_headings.add(h_key)
-        return best[1].get("heading") or intent.title(), best[1], best[2]
+        heading_out = best[1].get("heading") or intent.title()
+        if heading_out.lower() == "overview" and best[2].get("title"):
+            heading_out = str(best[2]["title"])
+        return heading_out, best[1], best[2]
     return None
 
 
@@ -167,8 +183,8 @@ def _build_comparison_answer(
             other_toks = (ent_b_toks if toks == ent_a_toks else ent_a_toks) - toks
             if other_toks & t_toks:
                 sc -= 0.5
-            if str(doc.get("source", "")).startswith("MedlinePlus"):
-                sc += 0.25
+            if str(doc.get("source", "")).startswith("MedlinePlus") or str(doc.get("source", "")).startswith("ConfiRoute Clinical Reference"):
+                sc += 0.70
             if sc > best_sc:
                 best_sc = sc
                 best_doc = doc
@@ -183,7 +199,10 @@ def _build_comparison_answer(
             secs = d.get("sections") or []
             def_sec = secs[0] if secs else {"body": d.get("summary", ""), "bullets": []}
             cause_sec = next((s for s in secs if "cause" in s.get("heading", "").lower()), None)
-            treat_sec = next((s for s in secs if "treat" in s.get("heading", "").lower()), None)
+            treat_sec = next(
+                (s for s in secs if any(k in s.get("heading", "").lower() for k in ("treat", "side effect", "safety"))),
+                None,
+            )
             lines = [f"### {label}"]
             body = _format_section_block(def_sec, max_bullets=4, max_body_sents=3)
             if body:
@@ -192,10 +211,10 @@ def _build_comparison_answer(
                 c_txt = _format_section_block(cause_sec, max_bullets=3, max_body_sents=2)
                 if c_txt:
                     lines.append(f"**Causes / Risk factors:** {c_txt}")
-            if treat_sec:
+            if treat_sec and treat_sec is not def_sec:
                 t_txt = _format_section_block(treat_sec, max_bullets=3, max_body_sents=2)
                 if t_txt:
-                    lines.append(f"**Management:** {t_txt}")
+                    lines.append(f"**Treatment / Safety Notes:** {t_txt}")
             blocks.append("\n".join(lines))
     else:
         # Look inside a shared overview doc (e.g. "Diabetes" section "What are the types of diabetes?")
@@ -304,11 +323,12 @@ def generate_grounded_answer(
         used_headings: set[str] = set()
         sections_out: list[str] = []
 
-        for intent in educational_intents[:3]:
+        for intent in educational_intents[:5]:
             picked = _pick_best_section_for_intent(intent, hits, qu, tfidf_vec, used_headings)
             if picked:
                 heading, sec, doc = picked
-                formatted = _format_section_block(sec, max_bullets=8, max_body_sents=3)
+                max_sents = 5 if len(doc.get("sections") or []) == 1 else 3
+                formatted = _format_section_block(sec, max_bullets=8, max_body_sents=max_sents)
                 if formatted:
                     sections_out.append(f"### {heading}\n{formatted}")
 

@@ -36,19 +36,19 @@ def call_gemini_grounded_explanation(
         ev_lines.append(f"[{e['doc_id']}] {e.get('title', '')}: {snippet}")
 
     prompt = (
-        "You are assisting an educational medical QA prototype. Summarize and check the candidate answer "
+        "You are assisting an educational medical QA prototype. Summarize and verify the candidate answer "
         "using ONLY the provided retrieved snippets. Do NOT invent citations or medical claims outside the snippets. "
-        "Respond strictly as JSON with keys: 'explanation' (2 sentences max), 'cited_doc_ids' (array of doc_id strings from snippets), "
-        "and 'agrees_with_candidate' (boolean).\n\n"
-        f"Question: {sanitize_text_for_prompt(question, 400)}\n"
-        f"Candidate answer: {sanitize_text_for_prompt(candidate_answer, 250)}\n"
+        "Respond strictly as JSON with keys: 'explanation' (clear educational explanation, up to 5 sentences or short bullets), "
+        "'cited_doc_ids' (array of doc_id strings from snippets), and 'agrees_with_candidate' (boolean).\n\n"
+        f"Question: {sanitize_text_for_prompt(question, 500)}\n"
+        f"Candidate answer: {sanitize_text_for_prompt(candidate_answer, 600)}\n"
         "Retrieved snippets:\n" + "\n".join(ev_lines)
     )
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.1, "maxOutputTokens": 260, "responseMimeType": "application/json"},
+        "generationConfig": {"temperature": 0.1, "maxOutputTokens": 650, "responseMimeType": "application/json"},
     }
 
     try:
@@ -60,7 +60,7 @@ def call_gemini_grounded_explanation(
         text = data["candidates"][0]["content"]["parts"][0]["text"]
         parsed = json.loads(re.sub(r"^```json|```$", "", text.strip()).strip())
         cited = [cid for cid in (parsed.get("cited_doc_ids") or []) if str(cid) in allowed_ids]
-        explanation = sanitize_text_for_prompt(str(parsed.get("explanation") or ""), 500)
+        explanation = sanitize_text_for_prompt(str(parsed.get("explanation") or ""), 1500)
         if not explanation or not cited:
             return None
         return {

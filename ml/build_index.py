@@ -13,6 +13,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import normalize
 
 from ml.bm25 import SparseBM25
+from ml.clinical_reference import get_clinical_reference_docs
 from ml.text_cleaning import clean_medmcqa_explanation, clean_medmcqa_title, parse_medlineplus_html
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -111,14 +112,16 @@ def build_kb_documents() -> list[dict]:
             }
         )
 
+    docs.extend(get_clinical_reference_docs())
     return docs
 
 
 def build_concept_map(docs: list[dict]) -> dict[str, list[int]]:
-    """Map normalized MedlinePlus titles and 'also_called' aliases to document indices."""
+    """Map normalized MedlinePlus and Clinical Reference titles/aliases to document indices."""
     cmap: dict[str, list[int]] = {}
     for idx, doc in enumerate(docs):
-        if not str(doc.get("source", "")).startswith("MedlinePlus"):
+        src = str(doc.get("source", ""))
+        if not (src.startswith("MedlinePlus") or src.startswith("ConfiRoute Clinical Reference")):
             continue
         candidates = [doc.get("title", ""), *(doc.get("also_called") or [])]
         for cand in candidates:
@@ -127,6 +130,11 @@ def build_concept_map(docs: list[dict]) -> dict[str, list[int]]:
                 cmap.setdefault(key, [])
                 if idx not in cmap[key]:
                     cmap[key].append(idx)
+                if key.endswith("s") and len(key) > 4:
+                    sing = key[:-1]
+                    cmap.setdefault(sing, [])
+                    if idx not in cmap[sing]:
+                        cmap[sing].append(idx)
     return cmap
 
 

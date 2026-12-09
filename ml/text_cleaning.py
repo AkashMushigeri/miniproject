@@ -114,8 +114,11 @@ def parse_medlineplus_html(raw_html: str) -> tuple[str, list[dict[str, Any]]]:
 
 
 _EXAM_REF_RE = re.compile(
-    r"\b(?:Ref(?:erence)?\s*[:;\-].*|Pg\.?\s*(?:no|num)\.?\s*[:;\-]?\s*\d+.*|"
+    r"\b(?:Ref(?:er|erence)?\s*[:;\-]?\s*(?:kdt|harrison|robbins|ganong|guyton|tuli|park|kd\s*tripathi|bd\s*chaurasia)?[^.;]*|"
+    r"Pg\.?\s*(?:no|num)\.?\s*[:;\-]?\s*\d+[^.;]*|"
     r"Ans(?:\.|wer)?\s*(?:is)?\s*[:\.\-]?\s*\(?[a-dA-D]\)?(?:\s*\([^)]{1,40}\))?|"
+    r"[A-Da-d]\s+i\.?e\.?\s+[^.;]+|"
+    r"(?:The\s+findings\s+in\s+the\s+question\s+are\s+suggestive\s+of|Among\s+(?:the\s+)?given\s+options)[,:]?\s*|"
     r"(?:AIIMS|NEET\s*PG|AIPGMEE|PGI|JIPMER|DNB|FMGE)\s*(?:\d{2,4})?)\b",
     re.IGNORECASE,
 )
@@ -127,9 +130,10 @@ def clean_medmcqa_explanation(exp: str) -> str:
     if not text:
         return ""
     text = _EXAM_REF_RE.sub("", text)
-    # Remove leading option letter markers like "A:" or "(a)"
+    # Remove leading option letter markers like "A:" or "(a)" or stray ":"
     text = re.sub(r"^(?:Explanation|Answer|Ans)\s*[:\-]\s*", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"^\(?[A-Da-d]\)?\s*[:\.\-]\s*", "", text)
+    text = re.sub(r"^(?:\(?[A-Da-d]\)?\s*[:\.\-]\s*)+", "", text)
+    text = text.lstrip(":;.- ").strip()
     text = re.sub(r"\s{2,}", " ", text).strip(" .;-")
     if len(text) < 12:
         return ""

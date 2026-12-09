@@ -160,3 +160,42 @@ def test_followup_and_api_integration_with_conversation_context(test_client):
     assert "thirsty" in c2["final_answer"].lower() or "urinating" in c2["final_answer"].lower()
     assert "diabetes" in c2["reason"].lower()
     assert elapsed_ms < 5000
+
+
+def test_twenty_plus_non_medmcqa_healthcare_questions():
+    """Verify high-quality structured answers across 24 diverse non-MedMCQA healthcare questions."""
+    bundle = _load_bundle()
+    cases = [
+        ("Explain diabetes, its symptoms, causes, and prevention.", ("glucose", "thirsty", "type 1", "prevent")),
+        ("What is the difference between a viral and bacterial infection?", ("virus", "bacteria")),
+        ("Explain how the human heart works.", ("chambers", "lungs", "atria", "ventricles")),
+        ("What are the possible reasons for a headache?", ("tension", "migraine")),
+        ("Explain hypertension in simple language.", ("blood pressure", "arteries")),
+        ("What is tachycardia and what does it mean?", ("heart rate", "100")),
+        ("What is the difference between paracetamol and ibuprofen?", ("paracetamol", "ibuprofen")),
+        ("What is metformin used for and what are its common side effects?", ("type 2 diabetes", "nausea")),
+        ("What is a complete blood count (CBC) test used for?", ("red blood cells", "white blood cells")),
+        ("What is an ECG test and why is it done?", ("electrical", "heart")),
+        ("How do vaccines work in the human body?", ("immune", "vaccines")),
+        ("What is the function of the kidneys?", ("filter", "urine")),
+        ("What are the symptoms of iron deficiency anemia?", ("oxygen", "hemoglobin")),
+        ("How can someone treat a minor burn at home with first aid?", ("cool", "water")),
+        ("What are the benefits of sleep for health?", ("sleep", "energy")),
+        ("What is acid reflux (GERD) and how can it be managed?", ("acid", "esophagus")),
+        ("What is asthma and what triggers asthma attacks?", ("airways", "lungs")),
+        ("How does insulin work in the body?", ("pancreas", "glucose")),
+        ("What is the role of telemedicine in healthcare?", ("telehealth", "telemedicine")),
+        ("What is DNA and how does it relate to genetic diseases?", ("dna", "genes")),
+        ("What causes dehydration and how is it prevented?", ("diarrhea", "fluid", "water")),
+        ("What are the warning signs of a stroke?", ("numbness", "f.a.s.t.")),
+        ("What is cholesterol and what is the difference between HDL and LDL?", ("hdl", "ldl")),
+        ("What is the difference between Type 1 and Type 2 diabetes?", ("type 1", "type 2")),
+    ]
+    for q, expected_any in cases:
+        res = bundle.predict(q, subject="General")
+        assert res.status == "answered", f"Expected answered for '{q}', got {res.status} ({res.reason})"
+        assert res.final_answer is not None
+        ans_l = res.final_answer.lower()
+        assert any(tok in ans_l for tok in expected_any), f"Unexpected answer for '{q}': {res.final_answer[:250]}"
+        assert len(res.evidence) > 0
+

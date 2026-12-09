@@ -56,12 +56,20 @@ def _title_concept_score(
     aliases = [_normalize_phrase(a) for a in (doc.get("also_called") or [])]
     all_names = [title_norm, *[a for a in aliases if a]]
 
-    # Exact match with MedlinePlus title or also_called alias
-    if topic_norm in all_names:
+    # Exact match with MedlinePlus title or also_called alias (including simple singular/plural)
+    if topic_norm in all_names or f"{topic_norm}s" in all_names:
         return 1.0
 
+    # Prefix match on colon-qualified MedlinePlus titles like "HDL: The Good Cholesterol"
+    raw_names = [str(doc.get("title", "")).lower(), *(str(a).lower() for a in (doc.get("also_called") or []))]
+    if len(topic_norm) >= 3 and any(rn.startswith(f"{topic_norm}:") for rn in raw_names):
+        return 0.92
+
     # Check concept_map if available
-    if concept_map and topic_norm in concept_map and doc_idx in concept_map[topic_norm]:
+    if concept_map and (
+        (topic_norm in concept_map and doc_idx in concept_map[topic_norm])
+        or (f"{topic_norm}s" in concept_map and doc_idx in concept_map[f"{topic_norm}s"])
+    ):
         return 0.95
 
     title_toks = content_tokens(title_norm)
@@ -117,7 +125,10 @@ def extract_passage_relevance_features(
         if q_bigrams
         else 0.0
     )
-    is_mlp = 1.0 if str(doc.get("source", "")).startswith("MedlinePlus") else 0.0
+    is_mlp = 1.0 if (
+        str(doc.get("source", "")).startswith("MedlinePlus")
+        or str(doc.get("source", "")).startswith("ConfiRoute Clinical Reference")
+    ) else 0.0
 
     return np.array(
         [
@@ -232,12 +243,19 @@ def retrieve_hybrid(
         tf_s = float(tfidf_max[idx])
         bm_s = float(bm25_norm_arr[idx])
         ls_s = float(max(0.0, lsa_max[idx]))
-        is_mlp = str(doc.get("source", "")).startswith("MedlinePlus")
+        src_str = str(doc.get("source", ""))
+        is_mlp = src_str.startswith("MedlinePlus") or src_str.startswith("ConfiRoute Clinical Reference")
 
         title_sc = _title_concept_score(core_topic, core_entity_tokens, doc, concept_map, idx)
         doc_toks = content_tokens(doc.get("text", ""))
+        def _tok_in_doc(t: str) -> bool:
+            if t in doc_toks or f"{t}s" in doc_toks:
+                return True
+            if t.endswith("s") and len(t) > 3 and t[:-1] in doc_toks:
+                return True
+            return False
         entity_cov = (
-            sum(w for t, w in ent_weights.items() if t in doc_toks) / total_ent_w
+            sum(w for t, w in ent_weights.items() if _tok_in_doc(t)) / total_ent_w
             if core_entity_tokens
             else 0.0
         )
@@ -245,7 +263,7 @@ def retrieve_hybrid(
         # Base hybrid score
         hybrid = 0.30 * min(1.0, tf_s / 0.42) + 0.25 * bm_s + 0.22 * ls_s + 0.23 * entity_cov
         if title_sc > 0:
-            hybrid += 0.35 * title_sc
+            hybrid += (0.55 if title_sc >= 0.90 else 0.38) * title_sc
 
         if prefer_medlineplus and is_mlp:
             # Boost authoritative plain-language MedlinePlus when consumer intent or title matches
