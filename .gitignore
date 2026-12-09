@@ -23,10 +23,10 @@ dist-ssr/
 *.sqlite
 *.sqlite3
 
-# Large datasets & trained model artifacts
+# Large raw/processed datasets (trained inference artifacts in artifacts/ are kept lightweight for deployment)
 data/raw/
 data/processed/
-artifacts/
+artifacts/*.tmp
 
 # Logs
 npm-debug.log*

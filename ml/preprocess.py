@@ -13,6 +13,8 @@ import re
 import numpy as np
 import pandas as pd
 
+from ml.text_cleaning import parse_medlineplus_html
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RAW_DIR = PROJECT_ROOT / "data" / "raw"
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
@@ -338,7 +340,7 @@ def preprocess_pubmedqa() -> tuple[dict[str, list[dict]], dict]:
 
 
 def preprocess_medlineplus() -> tuple[list[dict], dict]:
-    """Load and clean MedlinePlus English topics for the local medical KB."""
+    """Load and clean MedlinePlus English topics (strip HTML and preserve sections) for the local medical KB."""
     p = RAW_DIR / "medlineplus" / "medlineplus_topics.jsonl"
     if not p.exists():
         return [], {"status": "missing"}
@@ -347,7 +349,7 @@ def preprocess_medlineplus() -> tuple[list[dict], dict]:
     seen_titles: set[str] = set()
     for r in raw:
         title = normalize_text(r.get("title"))
-        summary = normalize_text(r.get("summary"))
+        raw_summary = r.get("summary") or ""
         meta_desc = normalize_text(r.get("meta_desc"))
         url = normalize_text(r.get("url"))
         if not title or not url:
@@ -356,7 +358,11 @@ def preprocess_medlineplus() -> tuple[list[dict], dict]:
         if key in seen_titles:
             continue
         seen_titles.add(key)
-        text = summary if len(summary) >= len(meta_desc) else meta_desc
+
+        clean_summary, sections = parse_medlineplus_html(raw_summary)
+        text = clean_summary if len(clean_summary) >= len(meta_desc) else meta_desc
+        if not sections and meta_desc:
+            sections = [{"heading": f"What is {title.lower()}?", "body": meta_desc, "bullets": [], "text": meta_desc}]
         if len(text) < 20:
             continue
         cleaned.append(
@@ -367,6 +373,7 @@ def preprocess_medlineplus() -> tuple[list[dict], dict]:
                 "source": "MedlinePlus (NLM)",
                 "text": text,
                 "meta_desc": meta_desc,
+                "sections": sections,
                 "also_called": r.get("also_called", []),
                 "groups": r.get("groups", []),
                 "date_created": r.get("date_created", ""),

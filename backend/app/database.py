@@ -4,11 +4,13 @@ from datetime import datetime, timezone
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-from backend.app.config import get_settings
+from backend.app.config import PROJECT_ROOT, get_settings
 
 settings = get_settings()
 
-database_url = settings.DATABASE_URL.strip()
+database_url = (settings.DATABASE_URL or "").strip()
+if not database_url:
+    database_url = f"sqlite:///{(PROJECT_ROOT / 'confiroute.db').as_posix()}"
 if database_url.startswith("postgres://"):
     database_url = "postgresql://" + database_url[len("postgres://"):]
 

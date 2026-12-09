@@ -68,11 +68,18 @@ export interface Case {
   } | null;
 }
 
+export interface ConversationTurn {
+  question: string;
+  answer?: string | null;
+  subject?: string | null;
+}
+
 export interface AskInput {
   question: string;
   options: { A: string; B: string; C: string; D: string } | null;
   subject: string;
   context?: string | null;
+  conversation_history?: ConversationTurn[];
 }
 
 export interface CompareResponse {

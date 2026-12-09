@@ -44,11 +44,18 @@ class MCQOptions(BaseModel):
     D: str = Field(..., min_length=1, max_length=500)
 
 
+class ConversationTurn(BaseModel):
+    question: str = Field(..., min_length=1, max_length=2000)
+    answer: str | None = Field(default=None, max_length=4000)
+    subject: str | None = Field(default=None, max_length=64)
+
+
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=3, max_length=2000)
     options: MCQOptions | None = None
     subject: str = Field(default="General", min_length=2, max_length=64)
     context: str | None = Field(default=None, max_length=4000)
+    conversation_history: list[ConversationTurn] | None = Field(default=None, max_length=10)
 
     @field_validator("question")
     @classmethod

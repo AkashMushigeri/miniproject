@@ -53,6 +53,13 @@ export const EXAMPLES: ExamplePrompt[] = [
     subject: "Anatomy",
   },
   {
+    key: "diabetes",
+    label: "Diabetes overview & symptoms",
+    question: "What is diabetes and what are its symptoms?",
+    options: null,
+    subject: "General",
+  },
+  {
     key: "highrisk",
     label: "High-risk dosage rule",
     question: "What is the maximum daily dose of paracetamol for an adult?",

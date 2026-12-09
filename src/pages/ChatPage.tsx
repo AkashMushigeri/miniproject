@@ -236,7 +236,7 @@ export default function ChatPage({
                   autoComplete="off"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="Type a question, for example: Which vitamin deficiency causes scurvy?"
+                  placeholder="Ask a healthcare question, e.g. What is diabetes and what are its symptoms?"
                   className="w-full min-w-0 rounded-[10px] px-3 text-[16px] outline-none"
                   style={{ background: "var(--paper)", border: "1px solid var(--line)", color: "var(--ink)", minHeight: 48 }}
                 />

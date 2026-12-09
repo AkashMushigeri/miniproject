@@ -185,7 +185,25 @@ export default function App() {
       setLastOptions(options);
       setLastContext(context ?? null);
       try {
-        const created = await api.ask({ question, options, subject: subj, context });
+        const conversationHistory =
+          !options && !context
+            ? threadIds
+                .map((id) => cases.find((c) => c.id === id))
+                .filter((c): c is Case => Boolean(c))
+                .slice(-5)
+                .map((c) => ({
+                  question: c.question,
+                  answer: c.final_answer || c.tier2_answer || c.tier1_answer || "",
+                  subject: c.subject,
+                }))
+            : undefined;
+        const created = await api.ask({
+          question,
+          options,
+          subject: subj,
+          context,
+          conversation_history: conversationHistory?.length ? conversationHistory : undefined,
+        });
         setThreadIds((prev) => [...prev, created.id]);
         await loadWorkspaceData(user);
       } catch (err) {
@@ -203,7 +221,7 @@ export default function App() {
         setPending(false);
       }
     },
-    [user, loadWorkspaceData]
+    [user, loadWorkspaceData, threadIds, cases]
   );
 
   const handleAsk = (q: string, opts: Case["options"], context?: string | null) => {

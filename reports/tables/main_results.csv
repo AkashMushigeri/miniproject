@@ -1,9 +1,9 @@
 dataset,setup,n_total,n_released,accuracy_all,accuracy_released,coverage,escalation_rate,abstention_rate,UCER,high_conf_wrong_count,precision_macro,recall_macro,f1_macro,brier_score,ece,avg_latency_ms
-MedMCQA-HeldOut,Tier 1 baseline,800,800,0.375,0.375,1.0,0.0,0.0,0.0375,30,0.3661,0.3698,0.3668,0.2472,0.1711,11.96
-MedMCQA-HeldOut,Tier 1 + confidence gating,800,95,0.375,0.7053,0.1187,0.8812,0.0,0.035,28,0.3661,0.3698,0.3668,0.2472,0.1711,11.96
-MedMCQA-HeldOut,Tier 1 + Tier 2 verification,800,800,0.3762,0.3762,1.0,0.0,0.0,0.01,8,0.3706,0.3722,0.3687,0.2135,0.0499,24.79
-MedMCQA-HeldOut,ConfiRoute routing,800,101,0.3738,0.703,0.1263,0.8738,0.1512,0.0375,30,0.3588,0.3561,0.3549,0.2531,0.1732,32.58
-MedQA-External,Tier 1 baseline,400,400,0.2475,0.2475,1.0,0.0,0.0,0.01,4,0.2499,0.2512,0.248,0.2531,0.1976,13.7
-MedQA-External,Tier 1 + confidence gating,400,6,0.2475,0.5,0.015,0.985,0.0,0.0075,3,0.2499,0.2512,0.248,0.2531,0.1976,13.7
-MedQA-External,Tier 1 + Tier 2 verification,400,400,0.2325,0.2325,1.0,0.0,0.0,0.0,0,0.235,0.2343,0.2324,0.1963,0.1155,30.78
-MedQA-External,ConfiRoute routing,400,16,0.2475,0.25,0.04,0.96,0.0025,0.03,12,0.2501,0.2522,0.2486,0.2543,0.1995,29.53
+MedMCQA-HeldOut,Tier 1 baseline,800,800,0.365,0.365,1.0,0.0,0.0,0.0375,30,0.3547,0.3571,0.3551,0.2479,0.1844,15.42
+MedMCQA-HeldOut,Tier 1 + confidence gating,800,93,0.365,0.6989,0.1163,0.8838,0.0,0.035,28,0.3547,0.3571,0.3551,0.2479,0.1844,15.42
+MedMCQA-HeldOut,Tier 1 + Tier 2 verification,800,800,0.3688,0.3688,1.0,0.0,0.0,0.01,8,0.363,0.3662,0.3624,0.2073,0.0419,29.88
+MedMCQA-HeldOut,ConfiRoute routing,800,100,0.3663,0.7,0.125,0.875,0.1625,0.0375,30,0.3485,0.3451,0.3447,0.2518,0.1838,49.08
+MedQA-External,Tier 1 baseline,400,400,0.275,0.275,1.0,0.0,0.0,0.0225,9,0.2757,0.2814,0.2762,0.2532,0.1692,18.18
+MedQA-External,Tier 1 + confidence gating,400,9,0.275,0.3333,0.0225,0.9775,0.0,0.015,6,0.2757,0.2814,0.2762,0.2532,0.1692,18.18
+MedQA-External,Tier 1 + Tier 2 verification,400,400,0.2425,0.2425,1.0,0.0,0.0,0.0075,3,0.2427,0.2448,0.2408,0.2007,0.0939,37.86
+MedQA-External,ConfiRoute routing,400,17,0.2625,0.1765,0.0425,0.9575,0.0025,0.035,14,0.2647,0.2692,0.2634,0.2562,0.1832,60.95

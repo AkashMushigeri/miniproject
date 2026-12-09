@@ -35,6 +35,90 @@ function Chip({ c }: { c: Case }) {
   );
 }
 
+function renderInlineBold(text: string): React.ReactNode {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold" style={{ color: "var(--ink)" }}>
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
+function FormattedAnswer({ text }: { text: string }) {
+  const trimmed = (text || "").trim();
+  if (!trimmed) return null;
+
+  const isStructured = trimmed.includes("\n") || trimmed.startsWith("### ");
+  if (!isStructured) {
+    return (
+      <p
+        className="font-serif-display"
+        style={{ fontSize: 21, lineHeight: 1.35, color: "var(--ink)", overflowWrap: "break-word" }}
+      >
+        {trimmed}
+      </p>
+    );
+  }
+
+  const lines = trimmed.split(/\r?\n/);
+  const blocks: React.ReactNode[] = [];
+  let bullets: string[] = [];
+
+  const flushBullets = (keyPrefix: string) => {
+    if (bullets.length === 0) return;
+    blocks.push(
+      <ul key={keyPrefix} className="mt-1.5 list-disc space-y-1.5 pl-5 text-[15.5px] leading-relaxed" style={{ color: "var(--ink)" }}>
+        {bullets.map((b, i) => (
+          <li key={i} style={{ overflowWrap: "break-word" }}>
+            {renderInlineBold(b)}
+          </li>
+        ))}
+      </ul>
+    );
+    bullets = [];
+  };
+
+  lines.forEach((rawLine, idx) => {
+    const line = rawLine.trim();
+    if (!line) {
+      flushBullets(`ul-${idx}`);
+      return;
+    }
+    if (line.startsWith("### ") || line.startsWith("## ")) {
+      flushBullets(`ul-${idx}`);
+      const heading = line.replace(/^#{2,3}\s+/, "");
+      blocks.push(
+        <h3
+          key={`h-${idx}`}
+          className="font-serif-display mt-3 first:mt-0"
+          style={{ fontSize: 19, lineHeight: 1.3, color: "var(--ink)", overflowWrap: "break-word" }}
+        >
+          {heading}
+        </h3>
+      );
+      return;
+    }
+    if (line.startsWith("- ") || line.startsWith("* ")) {
+      bullets.push(line.slice(2).trim());
+      return;
+    }
+    flushBullets(`ul-${idx}`);
+    blocks.push(
+      <p key={`p-${idx}`} className="mt-1.5 text-[15.5px] leading-relaxed first:mt-0" style={{ color: "var(--ink)", overflowWrap: "break-word" }}>
+        {renderInlineBold(line)}
+      </p>
+    );
+  });
+  flushBullets("ul-end");
+
+  return <div className="min-w-0">{blocks}</div>;
+}
+
 export default function VerdictCard({
   c,
   gaugeSize = 190,
@@ -120,8 +204,12 @@ export default function VerdictCard({
                 style={{ fontSize: 21, lineHeight: 1.35, color: "var(--ink)", overflowWrap: "break-word" }}
               >
                 {c.clarification_needed
-                  ? "Clarification needed — held in review queue. Please provide more specific clinical or educational context."
-                  : "Held for human review. Unverified or high-risk drafts are not released directly."}
+                  ? "Clarification needed — please provide a bit more clinical or educational context."
+                  : c.is_abstained && !c.risk_flag && c.reason?.startsWith("Out of scope")
+                    ? "Outside healthcare scope — ConfiRoute only answers educational medical and healthcare questions."
+                    : c.is_abstained && !c.risk_flag
+                      ? "Insufficient verified evidence to answer safely from the local knowledge base."
+                      : "Held for human review. Unverified or high-risk drafts are not released directly."}
               </p>
             ) : isResolved && c.review?.decision === "reject" ? (
               <p
@@ -131,12 +219,7 @@ export default function VerdictCard({
                 This draft answer was rejected by the reviewer and is not shown.
               </p>
             ) : (
-              <p
-                className="font-serif-display"
-                style={{ fontSize: 21, lineHeight: 1.35, color: "var(--ink)", overflowWrap: "break-word" }}
-              >
-                {answerLine}
-              </p>
+              <FormattedAnswer text={answerLine || ""} />
             )}
             <p className="mt-2 text-[15px]" style={{ color: "var(--muted)", overflowWrap: "break-word" }}>
               {c.reason}

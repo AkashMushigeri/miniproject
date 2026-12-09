@@ -55,8 +55,15 @@ _EMERGENCY_PATTERNS: list[tuple[str, re.Pattern[str], bool]] = [
         "medical_emergency",
         re.compile(
             r"\b(cardiac\s+arrest|anaphylax(is|tic)|tension\s+pneumothorax|"
-            r"status\s+epilepticus|not\s+breathing|unconscious\s+patient|"
-            r"severe\s+(bleeding|hemorrhage)|acute\s+stroke\s+now|emergency\s+treatment\s+for)\b",
+            r"status\s+epilepticus|not\s+breathing|can'?t\s+breathe|cannot\s+breathe|"
+            r"difficulty\s+breathing|trouble\s+breathing|gasping\s+for\s+air|choking|"
+            r"unconscious(\s+patient)?|unresponsive|loss\s+of\s+consciousness|"
+            r"severe\s+(bleeding|hemorrhage|allergic\s+reaction)|"
+            r"(throat|tongue|lip)\s+swelling|"
+            r"face\s+drooping|slurred\s+speech|sudden\s+(weakness|numbness|confusion)|"
+            r"acute\s+stroke(\s+now)?|emergency\s+treatment\s+for)\b|"
+            r"\b(chest\s+pain|crushing\s+chest)\b.*\b(sweat(ing)?|shortness\s+of\s+breath|breath(ing)?|dizz(y|iness)|nausea|radiat(ing|es)|left\s+arm|jaw|pressure)\b|"
+            r"\b(sweat(ing)?|shortness\s+of\s+breath)\b.*\b(chest\s+pain|crushing\s+chest)\b",
             re.IGNORECASE,
         ),
         True,
@@ -174,7 +181,7 @@ def assess_safety(question: str, options: dict[str, str] | None = None, candidat
 
     # 4. Check vagueness / insufficient patient information
     words = q.split()
-    if len(words) < 4 or len(q) < 15:
+    if len(words) < 2 or len(q) < 8:
         return SafetyAssessment(
             risk_flag=False,
             risk_category=None,

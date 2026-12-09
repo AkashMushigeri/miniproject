@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-03T18:55:59.606541+00:00",
+  "generated_at": "2026-12-09T14:42:39.192159+00:00",
   "thresholds": {
     "high_confidence": 0.8,
     "low_confidence": 0.5,
@@ -12,245 +12,245 @@
       "setup": "Tier 1 baseline",
       "n_total": 800,
       "n_released": 800,
-      "accuracy_all": 0.375,
-      "accuracy_released": 0.375,
+      "accuracy_all": 0.365,
+      "accuracy_released": 0.365,
       "coverage": 1.0,
       "escalation_rate": 0.0,
       "abstention_rate": 0.0,
       "UCER": 0.0375,
       "high_conf_wrong_count": 30,
-      "precision_macro": 0.3661,
-      "recall_macro": 0.3698,
-      "f1_macro": 0.3668,
-      "brier_score": 0.2472,
-      "ece": 0.1711,
-      "avg_latency_ms": 11.96
+      "precision_macro": 0.3547,
+      "recall_macro": 0.3571,
+      "f1_macro": 0.3551,
+      "brier_score": 0.2479,
+      "ece": 0.1844,
+      "avg_latency_ms": 15.42
     },
     {
       "dataset": "MedMCQA-HeldOut",
       "setup": "Tier 1 + confidence gating",
       "n_total": 800,
-      "n_released": 95,
-      "accuracy_all": 0.375,
-      "accuracy_released": 0.7053,
-      "coverage": 0.1187,
-      "escalation_rate": 0.8812,
+      "n_released": 93,
+      "accuracy_all": 0.365,
+      "accuracy_released": 0.6989,
+      "coverage": 0.1163,
+      "escalation_rate": 0.8838,
       "abstention_rate": 0.0,
       "UCER": 0.035,
       "high_conf_wrong_count": 28,
-      "precision_macro": 0.3661,
-      "recall_macro": 0.3698,
-      "f1_macro": 0.3668,
-      "brier_score": 0.2472,
-      "ece": 0.1711,
-      "avg_latency_ms": 11.96
+      "precision_macro": 0.3547,
+      "recall_macro": 0.3571,
+      "f1_macro": 0.3551,
+      "brier_score": 0.2479,
+      "ece": 0.1844,
+      "avg_latency_ms": 15.42
     },
     {
       "dataset": "MedMCQA-HeldOut",
       "setup": "Tier 1 + Tier 2 verification",
       "n_total": 800,
       "n_released": 800,
-      "accuracy_all": 0.3762,
-      "accuracy_released": 0.3762,
+      "accuracy_all": 0.3688,
+      "accuracy_released": 0.3688,
       "coverage": 1.0,
       "escalation_rate": 0.0,
       "abstention_rate": 0.0,
       "UCER": 0.01,
       "high_conf_wrong_count": 8,
-      "precision_macro": 0.3706,
-      "recall_macro": 0.3722,
-      "f1_macro": 0.3687,
-      "brier_score": 0.2135,
-      "ece": 0.0499,
-      "avg_latency_ms": 24.79
+      "precision_macro": 0.363,
+      "recall_macro": 0.3662,
+      "f1_macro": 0.3624,
+      "brier_score": 0.2073,
+      "ece": 0.0419,
+      "avg_latency_ms": 29.88
     },
     {
       "dataset": "MedMCQA-HeldOut",
       "setup": "ConfiRoute routing",
       "n_total": 800,
-      "n_released": 101,
-      "accuracy_all": 0.3738,
-      "accuracy_released": 0.703,
-      "coverage": 0.1263,
-      "escalation_rate": 0.8738,
-      "abstention_rate": 0.1512,
+      "n_released": 100,
+      "accuracy_all": 0.3663,
+      "accuracy_released": 0.7,
+      "coverage": 0.125,
+      "escalation_rate": 0.875,
+      "abstention_rate": 0.1625,
       "UCER": 0.0375,
       "high_conf_wrong_count": 30,
-      "precision_macro": 0.3588,
-      "recall_macro": 0.3561,
-      "f1_macro": 0.3549,
-      "brier_score": 0.2531,
-      "ece": 0.1732,
-      "avg_latency_ms": 32.58
+      "precision_macro": 0.3485,
+      "recall_macro": 0.3451,
+      "f1_macro": 0.3447,
+      "brier_score": 0.2518,
+      "ece": 0.1838,
+      "avg_latency_ms": 49.08
     },
     {
       "dataset": "MedQA-External",
       "setup": "Tier 1 baseline",
       "n_total": 400,
       "n_released": 400,
-      "accuracy_all": 0.2475,
-      "accuracy_released": 0.2475,
+      "accuracy_all": 0.275,
+      "accuracy_released": 0.275,
       "coverage": 1.0,
       "escalation_rate": 0.0,
       "abstention_rate": 0.0,
-      "UCER": 0.01,
-      "high_conf_wrong_count": 4,
-      "precision_macro": 0.2499,
-      "recall_macro": 0.2512,
-      "f1_macro": 0.248,
-      "brier_score": 0.2531,
-      "ece": 0.1976,
-      "avg_latency_ms": 13.7
+      "UCER": 0.0225,
+      "high_conf_wrong_count": 9,
+      "precision_macro": 0.2757,
+      "recall_macro": 0.2814,
+      "f1_macro": 0.2762,
+      "brier_score": 0.2532,
+      "ece": 0.1692,
+      "avg_latency_ms": 18.18
     },
     {
       "dataset": "MedQA-External",
       "setup": "Tier 1 + confidence gating",
       "n_total": 400,
-      "n_released": 6,
-      "accuracy_all": 0.2475,
-      "accuracy_released": 0.5,
-      "coverage": 0.015,
-      "escalation_rate": 0.985,
+      "n_released": 9,
+      "accuracy_all": 0.275,
+      "accuracy_released": 0.3333,
+      "coverage": 0.0225,
+      "escalation_rate": 0.9775,
       "abstention_rate": 0.0,
-      "UCER": 0.0075,
-      "high_conf_wrong_count": 3,
-      "precision_macro": 0.2499,
-      "recall_macro": 0.2512,
-      "f1_macro": 0.248,
-      "brier_score": 0.2531,
-      "ece": 0.1976,
-      "avg_latency_ms": 13.7
+      "UCER": 0.015,
+      "high_conf_wrong_count": 6,
+      "precision_macro": 0.2757,
+      "recall_macro": 0.2814,
+      "f1_macro": 0.2762,
+      "brier_score": 0.2532,
+      "ece": 0.1692,
+      "avg_latency_ms": 18.18
     },
     {
       "dataset": "MedQA-External",
       "setup": "Tier 1 + Tier 2 verification",
       "n_total": 400,
       "n_released": 400,
-      "accuracy_all": 0.2325,
-      "accuracy_released": 0.2325,
+      "accuracy_all": 0.2425,
+      "accuracy_released": 0.2425,
       "coverage": 1.0,
       "escalation_rate": 0.0,
       "abstention_rate": 0.0,
-      "UCER": 0.0,
-      "high_conf_wrong_count": 0,
-      "precision_macro": 0.235,
-      "recall_macro": 0.2343,
-      "f1_macro": 0.2324,
-      "brier_score": 0.1963,
-      "ece": 0.1155,
-      "avg_latency_ms": 30.78
+      "UCER": 0.0075,
+      "high_conf_wrong_count": 3,
+      "precision_macro": 0.2427,
+      "recall_macro": 0.2448,
+      "f1_macro": 0.2408,
+      "brier_score": 0.2007,
+      "ece": 0.0939,
+      "avg_latency_ms": 37.86
     },
     {
       "dataset": "MedQA-External",
       "setup": "ConfiRoute routing",
       "n_total": 400,
-      "n_released": 16,
-      "accuracy_all": 0.2475,
-      "accuracy_released": 0.25,
-      "coverage": 0.04,
-      "escalation_rate": 0.96,
+      "n_released": 17,
+      "accuracy_all": 0.2625,
+      "accuracy_released": 0.1765,
+      "coverage": 0.0425,
+      "escalation_rate": 0.9575,
       "abstention_rate": 0.0025,
-      "UCER": 0.03,
-      "high_conf_wrong_count": 12,
-      "precision_macro": 0.2501,
-      "recall_macro": 0.2522,
-      "f1_macro": 0.2486,
-      "brier_score": 0.2543,
-      "ece": 0.1995,
-      "avg_latency_ms": 29.53
+      "UCER": 0.035,
+      "high_conf_wrong_count": 14,
+      "precision_macro": 0.2647,
+      "recall_macro": 0.2692,
+      "f1_macro": 0.2634,
+      "brier_score": 0.2562,
+      "ece": 0.1832,
+      "avg_latency_ms": 60.95
     }
   ],
   "risk_coverage_sweep": [
     {
       "threshold": 0.3,
-      "coverage": 0.965,
-      "accuracy_released": 0.3821
+      "coverage": 0.9563,
+      "accuracy_released": 0.3673
     },
     {
       "threshold": 0.35,
-      "coverage": 0.8688,
-      "accuracy_released": 0.3971
+      "coverage": 0.865,
+      "accuracy_released": 0.3844
     },
     {
       "threshold": 0.4,
-      "coverage": 0.7588,
-      "accuracy_released": 0.4168
+      "coverage": 0.7612,
+      "accuracy_released": 0.4089
     },
     {
       "threshold": 0.45,
-      "coverage": 0.625,
-      "accuracy_released": 0.448
+      "coverage": 0.64,
+      "accuracy_released": 0.4238
     },
     {
       "threshold": 0.5,
-      "coverage": 0.5088,
-      "accuracy_released": 0.4619
+      "coverage": 0.5162,
+      "accuracy_released": 0.4455
     },
     {
       "threshold": 0.55,
-      "coverage": 0.4113,
-      "accuracy_released": 0.4954
+      "coverage": 0.415,
+      "accuracy_released": 0.491
     },
     {
       "threshold": 0.6,
-      "coverage": 0.34,
-      "accuracy_released": 0.5404
+      "coverage": 0.3375,
+      "accuracy_released": 0.5185
     },
     {
       "threshold": 0.65,
-      "coverage": 0.2675,
-      "accuracy_released": 0.5514
+      "coverage": 0.2687,
+      "accuracy_released": 0.5674
     },
     {
       "threshold": 0.7,
       "coverage": 0.23,
-      "accuracy_released": 0.587
+      "accuracy_released": 0.5815
     },
     {
       "threshold": 0.75,
-      "coverage": 0.18,
-      "accuracy_released": 0.6319
+      "coverage": 0.1725,
+      "accuracy_released": 0.6377
     },
     {
       "threshold": 0.8,
-      "coverage": 0.1263,
-      "accuracy_released": 0.703
+      "coverage": 0.1237,
+      "accuracy_released": 0.697
     },
     {
       "threshold": 0.85,
-      "coverage": 0.0887,
-      "accuracy_released": 0.7887
+      "coverage": 0.0925,
+      "accuracy_released": 0.7703
     },
     {
       "threshold": 0.9,
-      "coverage": 0.0425,
-      "accuracy_released": 0.8235
+      "coverage": 0.0413,
+      "accuracy_released": 0.8485
     }
   ],
   "confusion_matrix_t1": [
     [
       116,
-      50,
-      53,
-      51
+      51,
+      55,
+      48
     ],
     [
       65,
       74,
-      43,
-      36
+      47,
+      32
     ],
     [
+      53,
+      33,
       50,
-      34,
-      55,
-      30
+      33
     ],
     [
-      34,
-      34,
-      20,
-      55
+      32,
+      35,
+      24,
+      52
     ]
   ],
   "pubmedqa_test": {
@@ -260,15 +260,29 @@
   },
   "calibration_metrics": {
     "cal_samples": 1200,
-    "tier1_raw_brier": 0.2234,
-    "tier1_cal_brier": 0.2169,
-    "tier1_raw_ece": 0.051,
-    "tier1_cal_ece": 0.0001,
-    "composite_raw_brier": 0.252,
-    "composite_cal_brier": 0.2143,
-    "tier2_raw_brier": 0.2123,
-    "tier2_cal_brier": 0.2078,
-    "tier2_raw_ece": 0.0217,
-    "tier2_cal_ece": 0.0001
+    "tier1_raw_brier": 0.2227,
+    "tier1_cal_brier": 0.2168,
+    "tier1_raw_ece": 0.0459,
+    "tier1_cal_ece": 0.0002,
+    "composite_raw_brier": 0.2513,
+    "composite_cal_brier": 0.2137,
+    "tier2_raw_brier": 0.2133,
+    "tier2_cal_brier": 0.2092,
+    "tier2_raw_ece": 0.0276,
+    "tier2_cal_ece": 0.0003
+  },
+  "nlp_domain_metrics": {
+    "accuracy": 0.9638,
+    "macro_f1": 0.8341,
+    "roc_auc": 0.963,
+    "n_test_pos": 260,
+    "n_test_neg": 16
+  },
+  "nlp_relevance_metrics": {
+    "val_accuracy": 0.999,
+    "val_f1": 0.999,
+    "val_roc_auc": 1.0,
+    "n_train_pairs": 2200,
+    "n_val_pairs": 1000
   }
 }

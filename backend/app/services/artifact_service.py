@@ -25,6 +25,8 @@ REQUIRED_ARTIFACTS: tuple[str, ...] = (
 OPTIONAL_ARTIFACTS: tuple[str, ...] = (
     "calibrators.joblib",
     "pubmedqa_model.joblib",
+    "semantic_index.joblib",
+    "nlp_models.joblib",
 )
 
 ALL_ARTIFACTS: tuple[str, ...] = REQUIRED_ARTIFACTS + OPTIONAL_ARTIFACTS

@@ -13,9 +13,3 @@ scikit-learn==1.6.1
 numpy==2.2.2
 scipy==1.15.1
 joblib==1.4.2
-matplotlib==3.10.0
-datasets==3.2.0
-huggingface-hub==0.27.1
-pytest==8.3.4
-playwright==1.49.1
-PYTHON_VERSION==3.11.11

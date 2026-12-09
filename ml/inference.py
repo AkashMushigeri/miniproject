@@ -1,4 +1,4 @@
-"""Production ML inference engine for ConfiRoute (MCQ, Open-Ended, PubMedQA)."""
+"""Production ML inference engine for ConfiRoute (MCQ, Open-Ended Natural Language, PubMedQA)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import joblib
 import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 
+from ml.answer_generator import generate_grounded_answer
 from ml.build_index import tokenize_bm25
 from ml.calibrate import compute_mcq_signals_from_features
 from ml.features import (
@@ -23,7 +24,9 @@ from ml.features import (
     retrieve_tfidf,
 )
 from ml.gemini_adapter import call_gemini_grounded_explanation
+from ml.hybrid_retrieval import extract_passage_relevance_features, retrieve_hybrid
 from ml.pubmedqa_model import _negation_hedging_features
+from ml.question_understanding import QuestionUnderstanding, analyze_question
 from ml.routing import RoutingThresholds, decide_initial_route, finalize_tier2_route
 from ml.safety import assess_safety
 from ml.train_tier1 import softmax
@@ -80,6 +83,8 @@ class ConfiRouteModelBundle:
         self.tfidf_vec: Any = None
         self.tfidf_mat: Any = None
         self.bm25: Any = None
+        self.semantic_art: dict[str, Any] | None = None
+        self.nlp_models: dict[str, Any] | None = None
         self.tier1_art: dict[str, Any] = {}
         self.tier2_art: dict[str, Any] = {}
         self.cal_art: dict[str, Any] | None = None
@@ -101,7 +106,8 @@ class ConfiRouteModelBundle:
             self.load_error = (
                 f"Trained model artifacts are missing ({', '.join(missing)}). "
                 "Run `python -m ml.download_data`, `python -m ml.preprocess`, `python -m ml.build_index`, "
-                "`python -m ml.train_tier1`, `python -m ml.train_tier2`, and `python -m ml.calibrate` (or `./train.ps1`)."
+                "`python -m ml.train_tier1`, `python -m ml.train_tier2`, `python -m ml.train_nlp_models`, "
+                "and `python -m ml.calibrate` (or `./train.ps1`)."
             )
             return
         try:
@@ -117,6 +123,10 @@ class ConfiRouteModelBundle:
             self.cal_art = joblib.load(cal_path) if cal_path.exists() else None
             pq_path = self.artifacts_dir / "pubmedqa_model.joblib"
             self.pubmedqa_art = joblib.load(pq_path) if pq_path.exists() else None
+            sem_path = self.artifacts_dir / "semantic_index.joblib"
+            self.semantic_art = joblib.load(sem_path) if sem_path.exists() else None
+            nlp_path = self.artifacts_dir / "nlp_models.joblib"
+            self.nlp_models = joblib.load(nlp_path) if nlp_path.exists() else None
             self.loaded = True
             self.load_error = None
         except Exception as exc:
@@ -125,7 +135,8 @@ class ConfiRouteModelBundle:
 
     def _to_evidence(self, hits: list[tuple[int, float, dict]], max_items: int = 4) -> list[dict[str, Any]]:
         out = []
-        for _, sc, doc in hits[:max_items]:
+        for item in hits[:max_items]:
+            sc, doc = item[1], item[2]
             out.append(
                 {
                     "doc_id": str(doc.get("doc_id", "")),
@@ -152,7 +163,6 @@ class ConfiRouteModelBundle:
         if not q_hits or q_hits[0][1] < 0.25:
             return False
 
-        # Prefer checking the single best query-answering sentence (avoids multi-topic distractor lists)
         focused_text, focused_sim = self._extract_grounded_sentences(question, q_hits, max_sentences=1)
         ev_text = focused_text.lower() if (focused_text and focused_sim >= 0.35) else " ".join(h[2]["text"] for h in q_hits[:3]).lower()
         ev_tokens = content_tokens(ev_text)
@@ -174,8 +184,6 @@ class ConfiRouteModelBundle:
             if not shared and check_toks and (check_toks & ev_tokens):
                 return False
 
-        # Focused single-sentence check is most reliable when options share a boilerplate family (e.g. "Vitamin A/B12/D/K")
-        # and the top answer sentence mentions the same family ("vitamin ...") without matching any option!
         if focused_text and focused_sim >= 0.45 and shared and (shared & ev_tokens):
             return True
         if float(np.max(t1_feats[:, 0])) >= 0.04 or float(np.max(t1_feats[:, 4])) > 0.0:
@@ -194,16 +202,16 @@ class ConfiRouteModelBundle:
 
         candidates: list[tuple[float, str]] = []
         seen: set[str] = set()
-        for doc_rank, (_, doc_score, doc) in enumerate(hits[:5]):
+        for doc_rank, hit in enumerate(hits[:5]):
+            doc = hit[2]
             raw_text = doc.get("text", "")
             is_mlp = str(doc.get("source", "")).startswith("MedlinePlus")
-            sents = re.split(r"(?<=[.!?])\s+", raw_text)
+            sents = re.split(r"(?<=[.!?])\s+|\n+", raw_text)
             for s in sents:
                 s_clean = " ".join(s.split()).strip()
                 if len(s_clean) < 20 or len(s_clean) > 420:
                     continue
                 s_clean = re.sub(r"^(Explanation|Answer):\s*", "", s_clean, flags=re.IGNORECASE)
-                # Strip MedMCQA option prefix noise like "(A) ... #"
                 if re.match(r"^\([A-D]\)\s", s_clean):
                     continue
                 key = s_clean[:60].lower()
@@ -238,6 +246,7 @@ class ConfiRouteModelBundle:
         thresholds: RoutingThresholds | None = None,
         exclude_fingerprint: str | None = None,
         allow_external_ai: bool = True,
+        conversation_history: list[dict[str, Any]] | None = None,
     ) -> InferenceResult:
         if not self.loaded:
             raise RuntimeError(self.load_error or "Model bundle is not loaded.")
@@ -264,22 +273,82 @@ class ConfiRouteModelBundle:
                 t2_signals_json=None,
             )
 
-        # Safety check before releasing anything
-        safety = assess_safety(question, options=options)
+        concept_map = self.semantic_art.get("concept_map") if self.semantic_art else None
+        qu = analyze_question(
+            question=question,
+            subject=subj_norm,
+            conversation_history=conversation_history,
+            has_options=options is not None,
+            has_context=bool(context),
+            nlp_models=self.nlp_models,
+            concept_map=concept_map,
+            docs=self.docs,
+        )
+
+        # Safety check on the effective/resolved question before anything else
+        safety = assess_safety(qu.effective_question, options=options)
+        if safety.risk_flag:
+            pass  # Let safety routing hold & surface emergency_advice cleanly
+        elif not qu.is_medical_domain:
+            latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+            dom_s = round(max(0.05, min(0.35, qu.domain_score)), 4)
+            return InferenceResult(
+                tier1_answer="Out of scope: ConfiRoute only answers educational healthcare and medical questions.",
+                s1=dom_s, s2=0.15, s3=0.05, score=round(0.4 * dom_s + 0.3 * 0.15 + 0.3 * 0.05, 4),
+                calibrated_prob=None, confidence_label="uncalibrated (out-of-domain)",
+                risk_flag=False, risk_reason=None, emergency_advice=None,
+                clarification_needed=False, is_abstained=True,
+                route="human", band="red", status="pending", tier_used=1,
+                tier2_answer=None, tier2_score=None, final_answer=None,
+                reason=qu.domain_reason,
+                calls=1, latency_ms=latency_ms, evidence=[],
+                model_version=self.tier1_art.get("model_version", "2.0.0"),
+                t1_signals_json={"s1": dom_s, "s2": 0.15, "s3": 0.05, "is_medical_domain": False},
+                t2_signals_json=None,
+            )
+        elif qu.is_ambiguous and not safety.clarification_needed:
+            latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+            return InferenceResult(
+                tier1_answer=qu.ambiguity_reason or "Please provide more medical context.",
+                s1=0.25, s2=0.25, s3=0.15, score=0.22,
+                calibrated_prob=None, confidence_label="uncalibrated (ambiguous)",
+                risk_flag=False, risk_reason=None, emergency_advice=None,
+                clarification_needed=True, is_abstained=False,
+                route="human", band="red", status="pending", tier_used=1,
+                tier2_answer=None, tier2_score=None, final_answer=None,
+                reason=f"Clarification needed: {qu.ambiguity_reason}",
+                calls=1, latency_ms=latency_ms, evidence=[],
+                model_version=self.tier1_art.get("model_version", "2.0.0"),
+                t1_signals_json={"s1": 0.25, "s2": 0.25, "s3": 0.15, "followup_unresolved": qu.followup_unresolved},
+                t2_signals_json=None,
+            )
 
         # PubMedQA context task branch
         if context and not options and self.pubmedqa_art is not None:
-            return self._predict_pubmedqa(question, context, safety, th, t0)
+            return self._predict_pubmedqa(qu.effective_question, context, safety, th, t0)
 
         # MCQ branch
         if options is not None:
             return self._predict_mcq(
-                question, options, subj_norm, safety, th, t0, exclude_fingerprint=exclude_fingerprint, allow_external_ai=allow_external_ai
+                qu.effective_question,
+                options,
+                subj_norm,
+                safety,
+                th,
+                t0,
+                exclude_fingerprint=exclude_fingerprint,
+                allow_external_ai=allow_external_ai,
             )
 
-        # Open-ended educational question branch
+        # Open-ended natural-language healthcare branch
         return self._predict_open_ended(
-            question, subj_norm, safety, th, t0, exclude_fingerprint=exclude_fingerprint, allow_external_ai=allow_external_ai
+            qu,
+            subj_norm,
+            safety,
+            th,
+            t0,
+            exclude_fingerprint=exclude_fingerprint,
+            allow_external_ai=allow_external_ai,
         )
 
     def _predict_pubmedqa(
@@ -315,7 +384,6 @@ class ConfiRouteModelBundle:
         tier_used, calls = 1, 1
         t2_ans, t2_score = None, None
         if dec.should_run_tier2:
-            # Verify context support via BM25 query-context overlap
             t2_score = round(min(0.95, 0.5 * s1 + 0.5 * s3), 4)
             t2_ans = f"{answer_text} — checked against supplied abstract context."
             dec2 = finalize_tier2_route(t2_score, t2_ans, False, False, s3, thresholds=th)
@@ -366,12 +434,10 @@ class ConfiRouteModelBundle:
         )
         pred_idx, s1, s2, s3, composite = compute_mcq_signals_from_features(t1_feats, t1_probs, bm25_opt_scores)
 
-        # Calibrate S1 / composite if isotonic calibrator exists
         cal_prob: float | None = None
         if self.cal_art is not None:
             s1_cal = float(self.cal_art["iso_s1"].predict([s1])[0])
             cal_prob = round(float(self.cal_art["iso_composite"].predict([composite])[0]), 4)
-            # Blend calibrated probability gently into S1 while keeping composite traceable
             s1_display = round(0.5 * s1 + 0.5 * s1_cal, 4)
         else:
             s1_display = s1
@@ -384,7 +450,6 @@ class ConfiRouteModelBundle:
         t1_text = options[t1_letter]
         tier1_answer = f"{t1_letter}. {t1_text}" if not missing_ans else "Abstained — none of the supplied options appear supported by the retrieved evidence."
 
-        # Also check safety on candidate answer
         if not safety.risk_flag:
             safety = assess_safety(question, options=options, candidate_answer=tier1_answer)
 
@@ -418,7 +483,6 @@ class ConfiRouteModelBundle:
             raw_t2 = float(t2_norm[t2_idx])
             bm25_top_norm = float(t2_feats[t2_idx, 16])
             bm25_ov = float(t2_feats[t2_idx, 18])
-            # Tier 2 composite verification score on [0, 1]: model prob + agreement + BM25 support
             t2_agree_sig = 0.90 if (t2_idx == pred_idx and s2 >= 0.60) else (0.72 if t2_idx == pred_idx else 0.45)
             t2_ev_sig = min(0.99, 0.50 * bm25_top_norm + 0.50 * bm25_ov)
             tier2_score = round(float(np.clip(0.4 * raw_t2 + 0.3 * t2_agree_sig + 0.3 * t2_ev_sig, 0.05, 0.99)), 4)
@@ -426,7 +490,6 @@ class ConfiRouteModelBundle:
             t2_letter = letters[t2_idx]
             t2_text = options[t2_letter]
             has_contradiction = bool(t2_feats[t2_idx, 20] > 0.5)
-            # Disagreement between Tier 1 and Tier 2 when Tier 2 isn't strongly ahead counts as unresolved if close
             margin_t2 = float(np.sort(t2_norm)[-1] - np.sort(t2_norm)[-2])
             if t2_idx != pred_idx and margin_t2 < 0.08:
                 has_contradiction = True
@@ -498,7 +561,7 @@ class ConfiRouteModelBundle:
 
     def _predict_open_ended(
         self,
-        question: str,
+        qu: QuestionUnderstanding,
         subject: str,
         safety,
         th: RoutingThresholds,
@@ -506,45 +569,128 @@ class ConfiRouteModelBundle:
         exclude_fingerprint: str | None = None,
         allow_external_ai: bool = True,
     ) -> InferenceResult:
+        # 1. Hybrid retrieval (TF-IDF + BM25 + Dense LSA + Concept/Title match)
+        hits = retrieve_hybrid(
+            queries=qu.retrieval_queries,
+            core_topic=qu.core_topic,
+            core_entity_tokens=qu.core_entity_tokens,
+            intents=qu.intents,
+            tfidf_vec=self.tfidf_vec,
+            tfidf_mat=self.tfidf_mat,
+            bm25=self.bm25,
+            semantic_art=self.semantic_art,
+            docs=self.docs,
+            top_k=6,
+            exclude_fingerprint=exclude_fingerprint,
+            prefer_medlineplus=True,
+        )
+
+        # For comparison questions, also retrieve dedicated hits per entity so both sides appear
+        if qu.comparison_entities:
+            seen_ids = {h[2]["doc_id"] for h in hits}
+            for ent in qu.comparison_entities:
+                ent_hits = retrieve_hybrid(
+                    queries=[ent],
+                    core_topic=ent,
+                    core_entity_tokens=content_tokens(ent),
+                    intents=["definition"],
+                    tfidf_vec=self.tfidf_vec,
+                    tfidf_mat=self.tfidf_mat,
+                    bm25=self.bm25,
+                    semantic_art=self.semantic_art,
+                    docs=self.docs,
+                    top_k=2,
+                    exclude_fingerprint=exclude_fingerprint,
+                    prefer_medlineplus=True,
+                )
+                for eh in ent_hits:
+                    if eh[2]["doc_id"] not in seen_ids:
+                        hits.append(eh)
+                        seen_ids.add(eh[2]["doc_id"])
+
+        # Independent TF-IDF & BM25 lists for cross-retriever consistency S2
+        q_main = qu.retrieval_queries[0] if qu.retrieval_queries else qu.effective_question
         tfidf_hits = retrieve_tfidf(
-            question, self.tfidf_vec, self.tfidf_mat, self.docs, top_k=5,
+            q_main, self.tfidf_vec, self.tfidf_mat, self.docs, top_k=5,
             exclude_fingerprint=exclude_fingerprint, prefer_medlineplus=True,
         )
         bm25_hits = retrieve_bm25(
-            question, self.bm25, self.docs, top_k=5,
+            q_main, self.bm25, self.docs, top_k=5,
             exclude_fingerprint=exclude_fingerprint, prefer_medlineplus=True,
         )
 
-        q_toks = content_tokens(question)
-        top_doc_sim = tfidf_hits[0][1] if tfidf_hits else 0.0
-        extracted, best_sent_sim = self._extract_grounded_sentences(question, tfidf_hits, max_sentences=2)
+        # 2. ML Relevance / Answerability Scoring
+        rel_prob = 0.0
+        top_sig = hits[0][3] if hits else {}
+        if hits:
+            top_doc = hits[0][2]
+            if self.nlp_models and self.nlp_models.get("relevance_clf") is not None:
+                feat = extract_passage_relevance_features(
+                    qu.core_topic,
+                    qu.core_entity_tokens,
+                    top_doc,
+                    top_sig.get("tfidf", 0.0),
+                    top_sig.get("bm25_norm", 0.0),
+                    top_sig.get("lsa", 0.0),
+                    top_sig.get("title_match", 0.0),
+                    self.tfidf_vec,
+                )
+                rel_prob = float(
+                    self.nlp_models["relevance_clf"].predict_proba(
+                        self.nlp_models["relevance_scaler"].transform([feat])
+                    )[0, 1]
+                )
+            else:
+                rel_prob = min(0.95, max(0.10, top_sig.get("hybrid", 0.0) * 0.75))
 
-        # Measure real retrieval signals (uncalibrated for open-ended)
-        s1 = float(np.clip(best_sent_sim / 0.45, 0.05, 0.96)) if extracted else 0.08
-        t_ids = {h[2]["doc_id"] for h in tfidf_hits[:3]}
-        b_ids = {h[2]["doc_id"] for h in bm25_hits[:3]}
-        jacc = len(t_ids & b_ids) / max(1, len(t_ids | b_ids))
-        top1_agree = 1.0 if (tfidf_hits and bm25_hits and tfidf_hits[0][2]["doc_id"] == bm25_hits[0][2]["doc_id"]) else 0.0
-        s2 = float(np.clip(0.65 * jacc + 0.35 * top1_agree, 0.10, 1.0)) if (t_ids and b_ids) else 0.15
+        # 3. Generate structured grounded natural-language answer
+        generated = generate_grounded_answer(qu, hits, self.tfidf_vec) if hits else ""
 
-        top2_text = " ".join(h[2]["text"] for h in tfidf_hits[:2])
-        top2_toks = content_tokens(top2_text)
-        q_coverage = len(q_toks & top2_toks) / max(1, len(q_toks))
-        s3 = float(np.clip(0.55 * min(1.0, top_doc_sim / 0.38) + 0.45 * q_coverage, 0.05, 0.98)) if tfidf_hits else 0.05
+        # 4. Compute ConfiRoute signals S1, S2, S3
+        top_hybrid = hits[0][1] if hits else 0.0
+        top_tfidf = top_sig.get("tfidf", 0.0)
+        top_bm25_norm = top_sig.get("bm25_norm", 0.0)
+        top_lsa = top_sig.get("lsa", 0.0)
+        top_title = top_sig.get("title_match", 0.0)
+        top_ent_cov = top_sig.get("entity_cov", 0.0)
+
+        # S1: ML relevance probability blended with retrieval strength
+        s1 = float(np.clip(0.65 * rel_prob + 0.35 * min(1.0, top_hybrid / 1.1), 0.05, 0.98)) if (hits and generated) else 0.08
+
+        # S2: Cross-retriever consistency (TF-IDF, BM25, Hybrid top docs & entity agreement)
+        t_ids = {h[2]["doc_id"] for h in tfidf_hits[:4]}
+        b_ids = {h[2]["doc_id"] for h in bm25_hits[:4]}
+        h_ids = {h[2]["doc_id"] for h in hits[:3]}
+        jacc_tb = len(t_ids & b_ids) / max(1, len(t_ids | b_ids))
+        top_in_both = 1.0 if hits and (hits[0][2]["doc_id"] in (t_ids & b_ids)) else (0.5 if hits and (hits[0][2]["doc_id"] in (t_ids | b_ids)) else 0.0)
+        s2 = float(np.clip(0.45 * jacc_tb + 0.35 * top_in_both + 0.20 * min(1.0, top_ent_cov), 0.10, 0.99)) if (hits and generated) else 0.12
+
+        # S3: Grounded evidence support (entity coverage + semantic/lexical/title strength)
+        ev_strength = max(top_title, min(1.0, top_lsa / 0.60), min(1.0, top_tfidf / 0.35))
+        s3 = float(np.clip(0.45 * top_ent_cov + 0.35 * ev_strength + 0.20 * top_bm25_norm, 0.05, 0.99)) if (hits and generated) else 0.05
 
         score = round(0.4 * s1 + 0.3 * s2 + 0.3 * s3, 4)
-        is_abstained = (not extracted) or (top_doc_sim < 0.13) or (q_coverage < 0.25 and top_doc_sim < 0.22)
+
+        # Strict abstention guard against unrelated / unsupported medical claims
+        is_abstained = (
+            (not hits)
+            or (not generated)
+            or (rel_prob < 0.28)
+            or (top_ent_cov < 0.25 and top_title < 0.40 and top_tfidf < 0.16)
+        )
 
         tier1_answer = (
-            extracted
+            generated
             if not is_abstained
             else "Insufficient grounded evidence in the local medical knowledge base to answer safely."
         )
 
         if not safety.risk_flag:
-            safety = assess_safety(question, options=None, candidate_answer=tier1_answer)
+            safety = assess_safety(qu.effective_question, options=None, candidate_answer=tier1_answer)
 
-        evidence = self._to_evidence(tfidf_hits)
+        evidence = self._to_evidence(hits)
+        ev_score = max(top_tfidf, top_lsa * 0.45, top_title * 0.5) if hits else 0.0
+
         dec1 = decide_initial_route(
             score=score,
             s1=round(s1, 4),
@@ -552,8 +698,8 @@ class ConfiRouteModelBundle:
             s3=round(s3, 4),
             safety=safety,
             is_abstained=is_abstained,
-            evidence_score=top_doc_sim,
-            is_calibrated=False,
+            evidence_score=ev_score,
+            is_calibrated=(self.nlp_models is not None),
             thresholds=th,
         )
 
@@ -566,25 +712,24 @@ class ConfiRouteModelBundle:
         t2_signals_json: dict[str, Any] | None = None
 
         if dec1.should_run_tier2:
-            bm25_extracted, bm25_sent_sim = self._extract_grounded_sentences(question, bm25_hits, max_sentences=2)
+            # Tier 2 independent verification using BM25 + semantic + entity agreement
+            bm25_top_toks = content_tokens(" ".join(h[2]["text"] for h in bm25_hits[:2]))
+            bm25_ent_cov = (
+                len(qu.core_entity_tokens & bm25_top_toks) / max(1, len(qu.core_entity_tokens))
+                if qu.core_entity_tokens
+                else 0.5
+            )
             bm25_ev_norm = min(1.0, float(np.log1p(bm25_hits[0][1]) / 4.2)) if bm25_hits else 0.0
-            bm25_toks = content_tokens(" ".join(h[2]["text"] for h in bm25_hits[:2]))
-            bm25_q_cov = len(q_toks & bm25_toks) / max(1, len(q_toks))
 
-            # Cross-check whether TF-IDF and BM25 extracted sentences agree semantically
-            ext_toks_1 = content_tokens(extracted)
-            ext_toks_2 = content_tokens(bm25_extracted)
-            sent_agree = len(ext_toks_1 & ext_toks_2) / max(1, len(ext_toks_1 | ext_toks_2)) if (ext_toks_1 and ext_toks_2) else 0.0
-
-            tier2_score = round(float(np.clip(0.35 * bm25_ev_norm + 0.35 * bm25_q_cov + 0.30 * max(sent_agree, s2), 0.05, 0.97)), 4)
-            tier2_answer = bm25_extracted or extracted
-            has_contradiction = (sent_agree < 0.12 and s2 < 0.30)
-
-            combined_hits = tfidf_hits[:2] + [h for h in bm25_hits[:2] if h[2]["doc_id"] not in {x[2]["doc_id"] for x in tfidf_hits[:2]}]
-            evidence = self._to_evidence(combined_hits)
+            tier2_score = round(
+                float(np.clip(0.40 * rel_prob + 0.30 * max(top_ent_cov, bm25_ent_cov) + 0.30 * max(bm25_ev_norm, top_lsa), 0.05, 0.97)),
+                4,
+            )
+            tier2_answer = generated
+            has_contradiction = (bm25_ent_cov < 0.20 and top_ent_cov < 0.40 and top_title < 0.35)
 
             if allow_external_ai and tier2_answer and not has_contradiction:
-                gem = call_gemini_grounded_explanation(question, tier2_answer, evidence)
+                gem = call_gemini_grounded_explanation(qu.effective_question, tier2_answer, evidence)
                 if gem:
                     if not gem["agrees_with_candidate"]:
                         has_contradiction = True
@@ -596,18 +741,21 @@ class ConfiRouteModelBundle:
                 tier2_answer=tier2_answer,
                 has_contradiction=has_contradiction,
                 tier2_abstained=not bool(tier2_answer),
-                evidence_score=max(top_doc_sim, bm25_ev_norm * 0.35),
+                evidence_score=max(ev_score, bm25_ev_norm * 0.35),
                 thresholds=th,
             )
             route, band, status, tier_used, final_answer, reason, calls = (
                 dec2.route, dec2.band, dec2.status, dec2.tier_used, dec2.final_answer, dec2.reason, dec2.calls
             )
             t2_signals_json = {
-                "bm25_sent_sim": round(bm25_sent_sim, 4),
                 "bm25_ev_norm": round(bm25_ev_norm, 4),
-                "sent_agree": round(sent_agree, 4),
+                "bm25_ent_cov": round(bm25_ent_cov, 4),
+                "rel_prob": round(rel_prob, 4),
                 "tier2_score": tier2_score,
             }
+
+        if qu.is_followup and qu.followup_topic and status == "answered":
+            reason = f"{reason} (Follow-up resolved using context topic: {qu.followup_topic}.)"
 
         latency_ms = round((time.perf_counter() - t0) * 1000, 2)
         return InferenceResult(
@@ -616,8 +764,12 @@ class ConfiRouteModelBundle:
             s2=round(s2, 4),
             s3=round(s3, 4),
             score=score,
-            calibrated_prob=None,
-            confidence_label="uncalibrated (retrieval-grounded)",
+            calibrated_prob=round(rel_prob, 4) if self.nlp_models else None,
+            confidence_label=(
+                "calibrated (hybrid + relevance ML)"
+                if self.nlp_models
+                else "uncalibrated (retrieval-grounded)"
+            ),
             risk_flag=safety.risk_flag,
             risk_reason=safety.risk_reason,
             emergency_advice=safety.emergency_advice,
@@ -634,7 +786,16 @@ class ConfiRouteModelBundle:
             calls=calls,
             latency_ms=latency_ms,
             evidence=evidence,
-            model_version=self.tier1_art.get("model_version", "1.0.0"),
-            t1_signals_json={"s1": round(s1, 4), "s2": round(s2, 4), "s3": round(s3, 4), "top_doc_sim": round(top_doc_sim, 4)},
+            model_version=self.tier1_art.get("model_version", "2.0.0"),
+            t1_signals_json={
+                "s1": round(s1, 4),
+                "s2": round(s2, 4),
+                "s3": round(s3, 4),
+                "rel_prob": round(rel_prob, 4),
+                "intents": qu.intents,
+                "core_topic": qu.core_topic,
+                "is_followup": qu.is_followup,
+                "followup_topic": qu.followup_topic,
+            },
             t2_signals_json=t2_signals_json,
         )

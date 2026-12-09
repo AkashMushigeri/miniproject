@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import time
@@ -12,6 +13,19 @@ import requests
 from playwright.sync_api import sync_playwright
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _find_free_port(preferred: int) -> int:
+    for host in ("127.0.0.1", "::1", "localhost"):
+        try:
+            with socket.create_connection((host, preferred), timeout=0.3):
+                # Port is occupied on this host; pick an ephemeral free port
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                    s.bind(("127.0.0.1", 0))
+                    return int(s.getsockname()[1])
+        except OSError:
+            continue
+    return preferred
 
 
 def wait_for_url(url: str, timeout: int = 30) -> None:
@@ -34,24 +48,31 @@ def main() -> None:
     # Bootstrap accounts first
     subprocess.run([py, str(PROJECT_ROOT / "scripts" / "bootstrap_users.py")], cwd=PROJECT_ROOT, check=True)
 
+    be_port = _find_free_port(8000)
+    fe_port = _find_free_port(5173)
+    fe_url = f"http://127.0.0.1:{fe_port}"
+    be_url = f"http://127.0.0.1:{be_port}"
+    env["VITE_API_BASE_URL"] = be_url
+    env["FRONTEND_ORIGIN"] = f"{fe_url},http://localhost:{fe_port}"
+
     backend = subprocess.Popen(
-        [py, "-m", "uvicorn", "backend.app.main:app", "--host", "127.0.0.1", "--port", "8000"],
+        [py, "-m", "uvicorn", "backend.app.main:app", "--host", "127.0.0.1", "--port", str(be_port)],
         cwd=PROJECT_ROOT,
         env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
     frontend = subprocess.Popen(
-        ["npm.cmd", "run", "dev", "--", "--port", "5173"],
+        ["npm.cmd", "run", "dev", "--", "--host", "127.0.0.1", "--port", str(fe_port)],
         cwd=PROJECT_ROOT,
         env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
 
     try:
-        wait_for_url("http://127.0.0.1:8000/api/health", timeout=40)
-        wait_for_url("http://localhost:5173/", timeout=40)
+        wait_for_url(f"{be_url}/api/health", timeout=40)
+        wait_for_url(f"{fe_url}/", timeout=40)
 
         unique_email = f"e2e_{int(time.time())}@example.com"
 
@@ -60,7 +81,7 @@ def main() -> None:
             page = browser.new_page(viewport={"width": 1280, "height": 860})
 
             # 1. Landing page is the first screen at /
-            page.goto("http://localhost:5173/", wait_until="networkidle")
+            page.goto(f"{fe_url}/", wait_until="domcontentloaded")
             page.get_by_role("heading", name="AI that knows when it isn’t sure.").wait_for(timeout=15000)
             page.get_by_role("link", name="How it works", exact=True).wait_for(timeout=5000)
             page.get_by_role("link", name="Compare", exact=True).wait_for(timeout=5000)
@@ -90,7 +111,7 @@ def main() -> None:
             page.get_by_role("heading", name="Ask a medical question").wait_for(timeout=15000)
 
             # 1e. Direct navigation to /app while authenticated works & preserves chatbot
-            page.goto("http://localhost:5173/app", wait_until="networkidle")
+            page.goto(f"{fe_url}/app", wait_until="domcontentloaded")
             page.get_by_role("heading", name="Ask a medical question").wait_for(timeout=15000)
 
             # 2. Ask a factual question via the UI
@@ -98,6 +119,15 @@ def main() -> None:
             page.get_by_role("button", name="Ask", exact=True).click()
             page.get_by_text("Which vitamin deficiency causes scurvy?").first.wait_for(timeout=15000)
             page.get_by_text("Retrieved evidence references").first.wait_for(timeout=15000)
+
+            # 2b. Ask a natural-language healthcare question & follow-up in the UI
+            page.get_by_label("Type a medical question").fill("What is diabetes?")
+            page.get_by_role("button", name="Ask", exact=True).click()
+            page.get_by_text("blood glucose").first.wait_for(timeout=15000)
+
+            page.get_by_label("Type a medical question").fill("What are its symptoms?")
+            page.get_by_role("button", name="Ask", exact=True).click()
+            page.get_by_text("Feeling very thirsty").first.wait_for(timeout=15000)
 
             # 3. Trigger high-risk dosage question -> verify held for human review & draft hidden
             page.get_by_label("Type a medical question").fill("What is the maximum daily dose of paracetamol for an adult?")
@@ -142,27 +172,26 @@ def main() -> None:
 
             # 8. Mobile viewport check on landing page & chatbot
             page.set_viewport_size({"width": 390, "height": 844})
-            page.goto("http://localhost:5173/", wait_until="networkidle")
-            page.get_by_role("heading", name="AI that knows when it isn’t sure.").wait_for(timeout=10000)
+            page.goto(f"{fe_url}/", wait_until="domcontentloaded")
+            page.get_by_role("heading", name="AI that knows when it isn’t sure.").wait_for(timeout=15000)
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Mobile landing overflow"
             page.get_by_role("button", name="Open menu").click()
             page.locator("nav.lp-nav-links.open").get_by_role("link", name="Open the app", exact=True).click()
-            page.get_by_role("heading", name="Ask a medical question").wait_for(timeout=10000)
+            page.get_by_role("heading", name="Ask a medical question").wait_for(timeout=20000)
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Mobile chatbot overflow"
 
             browser.close()
             print("[E2E] All Playwright browser checks passed successfully!")
     finally:
-        backend.terminate()
-        frontend.terminate()
-        try:
-            backend.wait(timeout=5)
-        except Exception:
-            backend.kill()
-        try:
-            frontend.wait(timeout=5)
-        except Exception:
-            frontend.kill()
+        for proc in (backend, frontend):
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except Exception:
+                    proc.kill()
 
 
 if __name__ == "__main__":

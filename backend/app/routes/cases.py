@@ -47,6 +47,11 @@ def ask_question(
 
     thresholds = load_routing_thresholds(db)
     opts_dict = payload.options.model_dump() if payload.options else None
+    history_list = (
+        [turn.model_dump() for turn in payload.conversation_history]
+        if payload.conversation_history
+        else None
+    )
 
     result = bundle.predict(
         question=payload.question,
@@ -54,6 +59,7 @@ def ask_question(
         subject=payload.subject,
         context=payload.context,
         thresholds=thresholds,
+        conversation_history=history_list,
     )
 
     now = datetime.now(timezone.utc)

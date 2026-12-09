@@ -50,6 +50,8 @@ def ready(db: Session = Depends(get_db)):
         "tier1_model": bundle.tier1_art.get("model_name"),
         "tier2_model": bundle.tier2_art.get("model_name"),
         "calibrated": bundle.cal_art is not None,
+        "semantic_index": bundle.semantic_art is not None,
+        "nlp_models": bundle.nlp_models is not None,
     }
 
 

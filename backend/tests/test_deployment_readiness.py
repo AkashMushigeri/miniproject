@@ -72,13 +72,25 @@ def test_artifact_downloader_skips_existing_and_downloads_missing(tmp_path):
 
 def test_cors_allows_vercel_frontend(test_client):
     client, _ = test_client
-    resp = client.options(
-        "/api/health",
-        headers={
-            "Origin": "https://confiroute-miniproject.vercel.app",
-            "Access-Control-Request-Method": "GET",
-            "Access-Control-Request-Headers": "Authorization,Content-Type",
-        },
-    )
-    assert resp.status_code == 200
-    assert resp.headers.get("access-control-allow-origin") == "https://confiroute-miniproject.vercel.app"
+    for origin in (
+        "https://confiroute-miniproject.vercel.app",
+        "https://miniproject-git-dev-akashmushigeri.vercel.app",
+    ):
+        resp = client.options(
+            "/api/health",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "Authorization,Content-Type",
+            },
+        )
+        assert resp.status_code == 200
+        assert resp.headers.get("access-control-allow-origin") == origin
+
+
+def test_requirements_txt_contains_only_valid_packages():
+    req_path = Path(__file__).resolve().parents[1] / "requirements.txt"
+    lines = [ln.strip() for ln in req_path.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    assert not any(ln.startswith("PYTHON_VERSION") for ln in lines)
+    assert any(ln.startswith("fastapi") for ln in lines)
+    assert any(ln.startswith("uvicorn") for ln in lines)

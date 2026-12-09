@@ -371,6 +371,8 @@ def main() -> None:
         "confusion_matrix_t1": extras_mcqa["confusion_matrix_t1"],
         "pubmedqa_test": pubmedqa_metrics,
         "calibration_metrics": bundle.cal_art["metrics"] if bundle.cal_art else {},
+        "nlp_domain_metrics": bundle.nlp_models.get("domain_metrics", {}) if bundle.nlp_models else {},
+        "nlp_relevance_metrics": bundle.nlp_models.get("relevance_metrics", {}) if bundle.nlp_models else {},
     }
     (REPORTS_DIR / "metrics.json").write_text(json.dumps(metrics_payload, indent=2), encoding="utf-8")
     print(f"[evaluate] Wrote {csv_path} and reports/metrics.json + PNG plots.")
