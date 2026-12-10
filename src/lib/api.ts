@@ -11,6 +11,8 @@ import type {
   AuthUser,
   Case,
   CompareResponse,
+  ConversationDetail,
+  ConversationSummary,
   DashboardSummary,
   LoginPortal,
   ModelMetricsResponse,
@@ -224,6 +226,13 @@ export const api = {
   listCases: () => request<Case[]>("/api/cases"),
   history: () => request<Case[]>("/api/history"),
   getCase: (id: number) => request<Case>(`/api/cases/${id}`),
+  requestCaseReview: (id: number, reason?: string) =>
+    request<Case>(`/api/cases/${id}/request-review`, {
+      method: "POST",
+      body: JSON.stringify({ reason: reason ?? null }),
+    }),
+  listConversations: () => request<ConversationSummary[]>("/api/conversations"),
+  getConversation: (id: number) => request<ConversationDetail>(`/api/conversations/${id}`),
 
   myReviews: (params: { status?: string; q?: string } = {}) =>
     request<Case[]>(`/api/my-reviews${buildQuery(params)}`),
@@ -312,6 +321,20 @@ export const api = {
       body: JSON.stringify({ new_password: new_password || null }),
     }),
   adminReviewers: () => request<AdminReviewersResponse>("/api/admin/reviewers"),
+  adminCases: (params: {
+    route?: string;
+    status?: string;
+    subject?: string;
+    reviewer_id?: number;
+    search?: string;
+    page?: number;
+    page_size?: number;
+  } = {}) => request<ReviewQueuePage>(`/api/admin/cases${buildQuery(params)}`),
+  adminAssignCase: (caseId: number, reviewerId: number, note?: string) =>
+    request<Case>(`/api/admin/cases/${caseId}/assign`, {
+      method: "POST",
+      body: JSON.stringify({ reviewer_id: reviewerId, note: note ?? "" }),
+    }),
   adminAnalytics: () => request<AdminAnalyticsResponse>("/api/admin/analytics"),
   adminAuditLogs: (params: {
     action?: string;

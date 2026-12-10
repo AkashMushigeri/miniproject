@@ -1,25 +1,35 @@
 import { useEffect, useRef, useState } from "react";
-import { Send, Loader2, History } from "lucide-react";
-import type { Case } from "../types";
+import { Send, Loader2, History, MessageSquarePlus } from "lucide-react";
+import type { Case, ConversationSummary } from "../types";
 import VerdictCard from "../components/VerdictCard";
 
 interface ChatPageProps {
   thread: Case[];
   history: Case[];
+  conversations: ConversationSummary[];
+  activeConversationId: number | null;
   pending: boolean;
   error: string | null;
   onAsk: (q: string, opts: Case["options"], context?: string | null) => void;
   onRetry: () => void;
+  onNewConversation: () => void;
+  onSelectConversation: (conversationId: number) => void;
+  onRequestReview?: (caseId: number) => Promise<void>;
   lastQuestion: string;
 }
 
 export default function ChatPage({
   thread,
   history,
+  conversations,
+  activeConversationId,
   pending,
   error,
   onAsk,
   onRetry,
+  onNewConversation,
+  onSelectConversation,
+  onRequestReview,
   lastQuestion,
 }: ChatPageProps) {
   const [input, setInput] = useState("");
@@ -90,22 +100,60 @@ export default function ChatPage({
             ConfiRoute predicts evidence-supported answers, measures three confidence signals, and routes uncertain or high-risk queries to Tier 2 verification or human review.
           </p>
         </div>
-        {history.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setShowSavedHistory((v) => !v)}
-            className="inline-flex items-center gap-2 rounded-[10px] px-3.5 text-[14px] font-semibold"
-            style={{
-              background: showSavedHistory ? "var(--ink)" : "#fff",
-              color: showSavedHistory ? "#fff" : "var(--ink)",
-              border: "1px solid var(--line)",
-              minHeight: 44,
-            }}
-          >
-            <History size={16} aria-hidden="true" />
-            {showSavedHistory ? "Current session" : `Saved history (${history.length})`}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {conversations.length > 0 && (
+            <select
+              aria-label="Previous conversations"
+              value={activeConversationId ?? ""}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v) {
+                  setShowSavedHistory(false);
+                  onSelectConversation(Number(v));
+                }
+              }}
+              className="max-w-[230px] rounded-[10px] px-3 text-[13px] font-medium"
+              style={{ background: "#fff", color: "var(--ink)", border: "1px solid var(--line)", minHeight: 44 }}
+            >
+              <option value="">Previous conversations ({conversations.length})</option>
+              {conversations.map((conv) => (
+                <option key={conv.id} value={conv.id}>
+                  {conv.title.slice(0, 42)}{conv.title.length > 42 ? "…" : ""} ({conv.case_count})
+                </option>
+              ))}
+            </select>
+          )}
+          {(thread.length > 0 || activeConversationId !== null) && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowSavedHistory(false);
+                onNewConversation();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-[10px] px-3.5 text-[14px] font-semibold"
+              style={{ background: "#fff", color: "var(--ink)", border: "1px solid var(--line)", minHeight: 44 }}
+            >
+              <MessageSquarePlus size={16} aria-hidden="true" />
+              New chat
+            </button>
+          )}
+          {history.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowSavedHistory((v) => !v)}
+              className="inline-flex items-center gap-2 rounded-[10px] px-3.5 text-[14px] font-semibold"
+              style={{
+                background: showSavedHistory ? "var(--ink)" : "#fff",
+                color: showSavedHistory ? "#fff" : "var(--ink)",
+                border: "1px solid var(--line)",
+                minHeight: 44,
+              }}
+            >
+              <History size={16} aria-hidden="true" />
+              {showSavedHistory ? "Current session" : `Saved history (${history.length})`}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="mt-[28px] flex min-w-0 flex-col gap-5 pb-52">
@@ -153,7 +201,7 @@ export default function ChatPage({
                   )}
                 </div>
               </div>
-              <VerdictCard c={c} />
+              <VerdictCard c={c} onRequestReview={onRequestReview} />
             </div>
           ))}
         </div>

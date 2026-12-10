@@ -151,6 +151,7 @@ def serialize_case(c: Case, viewer_role: str = "USER") -> CaseResponse:
             pass
 
     claimed_by_label = None
+    assigned_by_label = None
     submitted_name = None
     submitted_email = None
     if is_privileged:
@@ -158,13 +159,20 @@ def serialize_case(c: Case, viewer_role: str = "USER") -> CaseResponse:
             claimed_by_label = c.claimed_by.name
         elif c.claimed_by_id is not None:
             claimed_by_label = f"reviewer-{c.claimed_by_id}"
+        if getattr(c, "assigned_by", None) is not None:
+            assigned_by_label = c.assigned_by.name
+        elif getattr(c, "assigned_by_id", None) is not None:
+            assigned_by_label = f"admin-{c.assigned_by_id}"
         if c.user is not None:
             submitted_name = c.user.name
             submitted_email = c.user.email
 
+    hide_final = is_rejected or (not is_privileged and is_waiting_review)
+
     return CaseResponse(
         id=c.id,
         user_id=c.user_id,
+        conversation_id=getattr(c, "conversation_id", None),
         ts=c.created_at.isoformat(),
         updated_at=c.updated_at.isoformat() if c.updated_at else c.created_at.isoformat(),
         question=c.question,
@@ -186,7 +194,7 @@ def serialize_case(c: Case, viewer_role: str = "USER") -> CaseResponse:
         tier_used=2 if t2 is not None else 1,
         tier2_answer=tier2_ans,
         tier2_score=round(t2_conf, 4) if t2_conf is not None else None,
-        final_answer=None if is_rejected else c.final_answer,
+        final_answer=None if hide_final else c.final_answer,
         reason=c.routing_reason,
         calls=2 if t2 is not None else 1,
         cost_equiv=None,
@@ -195,6 +203,8 @@ def serialize_case(c: Case, viewer_role: str = "USER") -> CaseResponse:
         model_version=t1.model_version if t1 else None,
         claimed_by=claimed_by_label,
         claimed_at=c.claimed_at.isoformat() if (is_privileged and c.claimed_at) else None,
+        assigned_by=assigned_by_label,
+        assigned_at=c.assigned_at.isoformat() if (is_privileged and getattr(c, "assigned_at", None)) else None,
         submitted_by_name=submitted_name,
         submitted_by_email=submitted_email,
         review=review_summary,

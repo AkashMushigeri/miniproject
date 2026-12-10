@@ -41,6 +41,18 @@ class Settings(BaseSettings):
     REQUEST_TIMEOUT_SECONDS: int = 15
     RATE_LIMIT_PER_MINUTE: int = 60
 
+    # Optional startup provisioning credentials (used idempotently on server boot)
+    ADMIN_EMAIL: str = ""
+    ADMIN_PASSWORD: str = ""
+    ADMIN_NAME: str = "ConfiRoute Administrator"
+    REVIEWER_EMAIL: str = ""
+    REVIEWER_PASSWORD: str = ""
+    REVIEWER_NAME: str = "Clinical Reviewer"
+    PROVISION_ADMIN_EMAIL: str = ""
+    PROVISION_ADMIN_PASSWORD: str = ""
+    PROVISION_REVIEWER_EMAIL: str = ""
+    PROVISION_REVIEWER_PASSWORD: str = ""
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

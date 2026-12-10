@@ -95,7 +95,7 @@ export function EscalationLine({ cases, limitPct }: { cases: Case[]; limitPct: n
         style={{ color: "var(--muted)" }}
         role="status"
       >
-        No data yet. Ask a question or load sample traffic.
+        No data yet. Ask a medical question to populate live charts.
       </div>
     );
   }

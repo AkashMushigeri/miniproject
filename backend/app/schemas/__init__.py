@@ -110,6 +110,7 @@ class AskRequest(BaseModel):
     options: MCQOptions | None = None
     subject: str = Field(default="General", min_length=2, max_length=64)
     context: str | None = Field(default=None, max_length=4000)
+    conversation_id: int | None = Field(default=None, ge=1)
     conversation_history: list[ConversationTurn] | None = Field(default=None, max_length=10)
 
     @field_validator("question")
@@ -150,6 +151,7 @@ class CaseResponse(BaseModel):
 
     id: int
     user_id: int
+    conversation_id: int | None = None
     ts: str
     updated_at: str | None = None
     question: str
@@ -180,6 +182,8 @@ class CaseResponse(BaseModel):
     model_version: str | None = None
     claimed_by: str | None = None
     claimed_at: str | None = None
+    assigned_by: str | None = None
+    assigned_at: str | None = None
     submitted_by_name: str | None = None
     submitted_by_email: str | None = None
     review: ReviewSummary | None = None
@@ -187,6 +191,44 @@ class CaseResponse(BaseModel):
         "ConfiRoute is an educational AI prototype. It does not provide professional medical diagnosis, "
         "treatment or emergency medical services."
     )
+
+
+class ChatMessageResponse(BaseModel):
+    id: int
+    conversation_id: int
+    case_id: int | None = None
+    sender: Literal["user", "assistant", "system"]
+    content: str
+    created_at: str
+
+
+class ConversationSummaryResponse(BaseModel):
+    id: int
+    title: str
+    subject: str
+    message_count: int
+    case_count: int
+    created_at: str
+    updated_at: str
+
+
+class ConversationDetailResponse(BaseModel):
+    id: int
+    title: str
+    subject: str
+    created_at: str
+    updated_at: str
+    messages: list[ChatMessageResponse]
+    cases: list[CaseResponse]
+
+
+class RequestReviewPayload(BaseModel):
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class AdminAssignCaseRequest(BaseModel):
+    reviewer_id: int = Field(..., ge=1)
+    note: str = Field(default="", max_length=500)
 
 
 class ReviewDecisionRequest(BaseModel):
@@ -205,6 +247,7 @@ class ReviewQueuePageResponse(BaseModel):
 
 
 class ReviewStatsResponse(BaseModel):
+    total_received: int = 0
     total_pending: int
     waiting_unclaimed: int
     under_review: int

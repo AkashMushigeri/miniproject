@@ -67,6 +67,10 @@ def register(payload: UserRegisterRequest, db: Session = Depends(get_db)):
             detail="An account with this email already exists.",
         )
 
+    pw_err = validate_password_strength(payload.password, min_length=8)
+    if pw_err:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=pw_err)
+
     now = datetime.now(timezone.utc)
     user = User(
         name=payload.name.strip(),
@@ -176,10 +180,13 @@ def logout(
         payload = decode_access_token(credentials.credentials)
         jti = payload.get("jti")
         exp_ts = payload.get("exp")
+        now = datetime.now(timezone.utc)
+        # Opportunistically prune already-expired revocation rows
+        db.query(RevokedToken).filter(RevokedToken.expires_at < now).delete(synchronize_session=False)
         if jti:
             exists = db.query(RevokedToken).filter(RevokedToken.jti == jti).first()
             if exists is None:
-                exp_dt = datetime.fromtimestamp(exp_ts, tz=timezone.utc) if exp_ts else datetime.now(timezone.utc)
+                exp_dt = datetime.fromtimestamp(exp_ts, tz=timezone.utc) if exp_ts else now
                 db.add(RevokedToken(jti=jti, expires_at=exp_dt))
     log_audit(db, current_user.id, "auth.logout", entity_id=current_user.id)
     db.commit()

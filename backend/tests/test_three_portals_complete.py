@@ -311,3 +311,198 @@ def test_production_provisioning_script_rejects_dev_passwords(tmp_path, monkeypa
     # Generated password passes all production complexity rules
     gen_pw = provision_accounts.generate_strong_password()
     provision_accounts._validate_prod_password(gen_pw, "ADMIN")
+
+
+def test_startup_provisioning_from_env_vars_and_idempotency(test_client, monkeypatch):
+    _, database = test_client
+    from backend.app.config import get_settings
+    from backend.app.security.passwords import verify_password
+    from backend.app.services.provisioning_service import provision_initial_accounts
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("ADMIN_EMAIL", "prod.admin@confiroute.org")
+    monkeypatch.setenv("ADMIN_PASSWORD", "ProdAdminStrong!99")
+    monkeypatch.setenv("REVIEWER_EMAIL", "prod.reviewer@confiroute.org")
+    monkeypatch.setenv("REVIEWER_PASSWORD", "ProdRevStrong!99")
+    get_settings.cache_clear()
+
+    res1 = provision_initial_accounts()
+    assert res1 == {"admin": "prod.admin@confiroute.org", "reviewer": "prod.reviewer@confiroute.org"}
+
+    # Repeatable across restarts without creating duplicates
+    res2 = provision_initial_accounts()
+    assert res2 == res1
+
+    with database.SessionLocal() as db:
+        admins = db.query(User).filter(User.email == "prod.admin@confiroute.org").all()
+        revs = db.query(User).filter(User.email == "prod.reviewer@confiroute.org").all()
+        assert len(admins) == 1
+        assert len(revs) == 1
+        assert admins[0].role == "ADMIN"
+        assert revs[0].role == "REVIEWER"
+        assert admins[0].password_hash.startswith("$argon2")
+        assert verify_password("ProdAdminStrong!99", admins[0].password_hash)
+
+    # Weak password rejected in production
+    monkeypatch.setenv("ADMIN_EMAIL", "weak.admin@confiroute.org")
+    monkeypatch.setenv("ADMIN_PASSWORD", "AdminPass123!")
+    get_settings.cache_clear()
+    with pytest.raises(ValueError):
+        provision_initial_accounts()
+
+
+def test_conversations_request_review_reviewer_isolation_and_admin_assignment(test_client):
+    client, database = test_client
+    from backend.app.models.case import ReviewAssignment
+    from backend.app.models.user import User
+    from backend.app.security.passwords import hash_password
+
+    # Add second reviewer directly in DB to test multi-reviewer isolation & admin reassignment
+    with database.SessionLocal() as db:
+        rev2 = User(
+            name="Second Reviewer",
+            email="rev2@example.com",
+            password_hash=hash_password("Rev2Strong!99"),
+            role="REVIEWER",
+            is_active=True,
+        )
+        db.add(rev2)
+        db.commit()
+        db.refresh(rev2)
+        rev2_id = rev2.id
+        rev1_id = db.query(User).filter(User.email == "rev@example.com").first().id
+
+    # Weak password on registration rejected
+    weak_reg = client.post(
+        "/api/auth/register",
+        json={"name": "Weak", "email": "weak@example.com", "password": "password"},
+    )
+    assert weak_reg.status_code == 422
+
+    u1_tok = client.post(
+        "/api/auth/register",
+        json={"name": "Conv User 1", "email": "conv1@example.com", "password": "ConvUser1!"},
+    ).json()["access_token"]
+    u2_tok = client.post(
+        "/api/auth/register",
+        json={"name": "Conv User 2", "email": "conv2@example.com", "password": "ConvUser2!"},
+    ).json()["access_token"]
+    rev1_tok = _login(client, "rev@example.com", "RevPass123!", portal="REVIEWER").json()["access_token"]
+    rev2_tok = _login(client, "rev2@example.com", "Rev2Strong!99", portal="REVIEWER").json()["access_token"]
+    adm_tok = _login(client, "admin@example.com", "AdmPass123!", portal="ADMIN").json()["access_token"]
+
+    u1_hdr = {"Authorization": f"Bearer {u1_tok}"}
+    u2_hdr = {"Authorization": f"Bearer {u2_tok}"}
+    r1_hdr = {"Authorization": f"Bearer {rev1_tok}"}
+    r2_hdr = {"Authorization": f"Bearer {rev2_tok}"}
+    a_hdr = {"Authorization": f"Bearer {adm_tok}"}
+
+    # Turn 1 creates a persisted conversation
+    c1 = client.post(
+        "/api/ask",
+        json={"question": "What is diabetes?", "subject": "General"},
+        headers=u1_hdr,
+    )
+    assert c1.status_code == 200
+    c1_data = c1.json()
+    conv_id = c1_data["conversation_id"]
+    assert conv_id is not None
+
+    # Turn 2 continues same conversation using persisted context
+    c2 = client.post(
+        "/api/ask",
+        json={"question": "What are its symptoms?", "subject": "General", "conversation_id": conv_id},
+        headers=u1_hdr,
+    )
+    assert c2.status_code == 200
+    assert c2.json()["conversation_id"] == conv_id
+    assert "diabetes" in c2.json()["reason"].lower()
+
+    # Conversation detail & cross-user isolation
+    convs = client.get("/api/conversations", headers=u1_hdr).json()
+    assert any(c["id"] == conv_id and c["case_count"] == 2 for c in convs)
+    detail = client.get(f"/api/conversations/{conv_id}", headers=u1_hdr).json()
+    assert len(detail["messages"]) == 4
+    assert client.get(f"/api/conversations/{conv_id}", headers=u2_hdr).status_code == 403
+    assert (
+        client.post(
+            "/api/ask",
+            json={"question": "What is asthma?", "conversation_id": conv_id},
+            headers=u2_hdr,
+        ).status_code
+        == 403
+    )
+
+    # User requests human review on an answered case; duplicate request returns 409; other user gets 403
+    assert client.post(f"/api/cases/{c1_data['id']}/request-review", headers=u2_hdr).status_code == 403
+    req_rev = client.post(
+        f"/api/cases/{c1_data['id']}/request-review",
+        json={"reason": "Want clinical verification"},
+        headers=u1_hdr,
+    )
+    assert req_rev.status_code == 200
+    assert req_rev.json()["status"] == "pending"
+    assert client.post(f"/api/cases/{c1_data['id']}/request-review", headers=u1_hdr).status_code == 409
+
+    # Reviewer 1 claims case -> Reviewer 2 cannot claim, release, or submit review on it
+    assert client.post(f"/api/review/{c1_data['id']}/claim", headers=r1_hdr).status_code == 200
+    assert client.post(f"/api/review/{c1_data['id']}/claim", headers=r2_hdr).status_code == 409
+    assert client.post(f"/api/review/{c1_data['id']}/release", headers=r2_hdr).status_code == 403
+    assert (
+        client.post(
+            f"/api/review/{c1_data['id']}",
+            json={"decision": "approve", "note": "Attempt hijack"},
+            headers=r2_hdr,
+        ).status_code
+        == 409
+    )
+
+    # Admin views all cases & reassigns case from Reviewer 1 to Reviewer 2
+    assert client.get("/api/admin/cases", headers=u1_hdr).status_code == 403
+    assert client.get("/api/admin/cases", headers=r1_hdr).status_code == 403
+    all_cases = client.get("/api/admin/cases", headers=a_hdr)
+    assert all_cases.status_code == 200
+    assert all_cases.json()["total"] >= 2
+
+    assert (
+        client.post(
+            f"/api/admin/cases/{c1_data['id']}/assign",
+            json={"reviewer_id": rev2_id},
+            headers=r1_hdr,
+        ).status_code
+        == 403
+    )
+    reassigned = client.post(
+        f"/api/admin/cases/{c1_data['id']}/assign",
+        json={"reviewer_id": rev2_id, "note": "Reassigned to specialist"},
+        headers=a_hdr,
+    )
+    assert reassigned.status_code == 200
+    assert reassigned.json()["claimed_by"] == "Second Reviewer"
+    assert reassigned.json()["assigned_by"] == "Test Admin"
+
+    # Now Reviewer 2 can approve, and Reviewer 1 cannot
+    assert (
+        client.post(
+            f"/api/review/{c1_data['id']}",
+            json={"decision": "approve", "note": "Old reviewer"},
+            headers=r1_hdr,
+        ).status_code
+        == 409
+    )
+    done = client.post(
+        f"/api/review/{c1_data['id']}",
+        json={"decision": "approve", "note": "Verified by assigned reviewer 2"},
+        headers=r2_hdr,
+    )
+    assert done.status_code == 200 and done.json()["status"] == "resolved"
+
+    # Verify ReviewAssignment history persisted and ReviewStats includes total_received
+    stats = client.get("/api/review/stats", headers=r2_hdr).json()
+    assert stats["total_received"] >= 1
+    with database.SessionLocal() as db:
+        assigns = db.query(ReviewAssignment).filter(ReviewAssignment.case_id == c1_data["id"]).all()
+        assert len(assigns) >= 2
+        assert any(a.assignment_type == "admin_reassign" and a.reviewer_id == rev2_id for a in assigns)
+        assert any(a.assignment_type == "claim" and a.reviewer_id == rev1_id for a in assigns)
+

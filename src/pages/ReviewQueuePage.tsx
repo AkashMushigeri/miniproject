@@ -181,11 +181,11 @@ export default function ReviewQueuePage({
         )}
 
         <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap">
-          <MetricCard value={String(stats?.total_pending ?? 0)} label="Total pending" />
-          <MetricCard value={String(stats?.under_review ?? 0)} label="Under review" />
-          <MetricCard value={String(stats?.approved_cases ?? 0)} label="Approved" />
-          <MetricCard value={String(stats?.corrected_cases ?? 0)} label="Corrected" />
-          <MetricCard value={String(stats?.rejected_cases ?? 0)} label="Rejected" />
+          <MetricCard value={stats ? String(stats.total_pending) : "—"} label="Total pending" />
+          <MetricCard value={stats ? String(stats.under_review) : "—"} label="Under review" />
+          <MetricCard value={stats ? String(stats.approved_cases) : "—"} label="Approved" />
+          <MetricCard value={stats ? String(stats.corrected_cases) : "—"} label="Corrected" />
+          <MetricCard value={stats ? String(stats.rejected_cases) : "—"} label="Rejected" />
         </div>
 
         <div className="flex min-w-0 flex-wrap gap-2" role="tablist" aria-label="Queue tabs">

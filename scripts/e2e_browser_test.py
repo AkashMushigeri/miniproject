@@ -104,10 +104,14 @@ def main() -> None:
             page.get_by_role("button", name="Ask", exact=True).click()
             page.get_by_text("Held for human review").first.wait_for(timeout=15000)
 
-            # 3. Check User Portal -> My Review Status (/my-reviews)
+            # 3. Check User Portal -> My Review Status (/my-reviews) and My Profile (/profile)
             page.locator("aside").get_by_role("button", name="My Review Status").click()
             page.get_by_role("heading", name="My Review Status").wait_for(timeout=10000)
             page.get_by_text("What is the maximum daily dose of paracetamol for an adult?").first.wait_for(timeout=10000)
+
+            page.locator("aside").get_by_role("button", name="My Profile").click()
+            page.get_by_role("heading", name="My Profile").wait_for(timeout=10000)
+            page.get_by_text(unique_email).first.wait_for(timeout=10000)
 
             # 4. Verify USER is blocked from /admin/users via direct URL
             page.goto(f"{fe_url}/admin/users", wait_until="domcontentloaded")
@@ -156,6 +160,9 @@ def main() -> None:
 
             page.locator("aside").get_by_role("button", name="Reviewer Management").click()
             page.get_by_role("heading", name="Admin · Reviewer Management").wait_for(timeout=10000)
+
+            page.locator("aside").get_by_role("button", name="Query Management").click()
+            page.get_by_role("heading", name="Admin · Query & Review Management").wait_for(timeout=10000)
 
             page.locator("aside").get_by_role("button", name="System Settings").click()
             page.get_by_role("heading", name="Admin · System Settings").wait_for(timeout=10000)

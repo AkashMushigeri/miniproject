@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, CheckCircle2, Clock, Inbox, Play, RefreshCw } from "lucide-react";
+import { ArrowRight, CheckCircle2, Clock, Eye, Inbox, Play, RefreshCw, X } from "lucide-react";
 import type { AuthUser, Case, ReviewHistoryItem, ReviewStats } from "../types";
 import { api, ApiError } from "../lib/api";
 import MetricCard from "../components/MetricCard";
@@ -18,6 +18,7 @@ export default function ReviewerDashboardPage({
   const [history, setHistory] = useState<ReviewHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [inspectCase, setInspectCase] = useState<Case | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -97,18 +98,18 @@ export default function ReviewerDashboardPage({
 
       <div className="mt-[26px] flex flex-col gap-6">
         {/* KPI cards */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <MetricCard value={String(stats?.total_pending ?? 0)} label="Total pending cases" />
-          <MetricCard value={String(stats?.total_reviewed ?? 0)} label="Total reviewed cases" />
-          <MetricCard value={String(stats?.approved_cases ?? 0)} label="Approved cases" />
-          <MetricCard value={String(stats?.corrected_cases ?? 0)} label="Corrected cases" />
-          <MetricCard value={String(stats?.rejected_cases ?? 0)} label="Rejected cases" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <MetricCard value={stats ? String(stats.total_received) : "—"} label="Total queries received" />
+          <MetricCard value={stats ? String(stats.waiting_unclaimed) : "—"} label="Pending review (unclaimed)" />
+          <MetricCard value={stats ? String(stats.under_review) : "—"} label="In-progress (under review)" />
+          <MetricCard value={stats ? String(stats.total_reviewed) : "—"} label="Completed reviews" />
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <MetricCard value={String(stats?.waiting_unclaimed ?? 0)} label="Unclaimed in queue" />
-          <MetricCard value={String(stats?.under_review ?? 0)} label="Currently under review" />
-          <MetricCard value={String(stats?.my_reviewed_count ?? 0)} label="Completed by you" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+          <MetricCard value={stats ? String(stats.approved_cases) : "—"} label="Approved responses" />
+          <MetricCard value={stats ? String(stats.corrected_cases) : "—"} label="Corrected responses" />
+          <MetricCard value={stats ? String(stats.rejected_cases) : "—"} label="Rejected responses" />
+          <MetricCard value={stats ? String(stats.my_reviewed_count) : "—"} label="Completed by you" />
         </div>
 
         {/* Global Pending Review Queue Preview */}
@@ -181,6 +182,15 @@ export default function ReviewerDashboardPage({
                     </p>
                   </div>
                   <div className="flex shrink-0 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setInspectCase(c)}
+                      className="inline-flex items-center gap-1.5 rounded-[9px] px-3 text-[13px] font-semibold"
+                      style={{ background: "#fff", color: "var(--ink)", border: "1px solid var(--line)", minHeight: 40 }}
+                    >
+                      <Eye size={14} aria-hidden="true" />
+                      Details
+                    </button>
                     {c.status === "pending" && (
                       <button
                         type="button"
@@ -261,6 +271,68 @@ export default function ReviewerDashboardPage({
           )}
         </section>
       </div>
+
+      {inspectCase && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4"
+          style={{ background: "rgba(15, 42, 61, 0.58)" }}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="my-auto max-h-[90vh] w-full max-w-[740px] overflow-y-auto bg-white p-6" style={{ borderRadius: 16, border: "1px solid var(--line)" }}>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="font-serif-display text-[22px]" style={{ color: "var(--ink)" }}>
+                  Case #{inspectCase.id} Details
+                </h2>
+                <p className="text-[13px]" style={{ color: "var(--muted)" }}>
+                  {inspectCase.subject} · Confidence {inspectCase.score.toFixed(2)} · Status: {inspectCase.status}
+                  {inspectCase.claimed_by ? ` (${inspectCase.claimed_by})` : ""}
+                </p>
+              </div>
+              <button type="button" onClick={() => setInspectCase(null)} aria-label="Close" style={{ minHeight: 36, minWidth: 36 }}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="mt-4 space-y-3 text-[14px]">
+              <div className="rounded-[10px] p-3.5" style={{ background: "var(--paper)", border: "1px solid var(--line)" }}>
+                <div className="text-[12px] font-semibold uppercase" style={{ color: "var(--muted)" }}>Submitted Question</div>
+                <div className="mt-1 font-medium" style={{ color: "var(--ink)" }}>{inspectCase.question}</div>
+              </div>
+              <div className="rounded-[10px] p-3.5" style={{ background: "var(--paper)", border: "1px solid var(--line)" }}>
+                <div className="text-[12px] font-semibold uppercase" style={{ color: "var(--muted)" }}>Original Chatbot Response</div>
+                <div className="mt-1 whitespace-pre-wrap" style={{ color: "var(--ink)" }}>
+                  {inspectCase.tier2_answer ?? inspectCase.tier1_answer ?? "No draft generated"}
+                </div>
+              </div>
+              <p style={{ color: "var(--muted)" }}>
+                <strong>Routing reason:</strong> {inspectCase.reason}
+              </p>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setInspectCase(null)}
+                className="rounded-[10px] px-4 text-[14px] font-semibold"
+                style={{ border: "1px solid var(--line)", minHeight: 42 }}
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setInspectCase(null);
+                  onOpenQueue();
+                }}
+                className="rounded-[10px] px-4 text-[14px] font-semibold"
+                style={{ background: "var(--teal)", color: "#fff", minHeight: 42 }}
+              >
+                Open in Review Queue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

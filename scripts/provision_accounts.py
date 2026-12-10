@@ -133,19 +133,19 @@ def _record_model_run(db) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="ConfiRoute production account provisioning tool.")
-    parser.add_argument("--admin-email", default=os.getenv("PROVISION_ADMIN_EMAIL") or os.getenv("BOOTSTRAP_ADMIN_EMAIL") or "")
-    parser.add_argument("--admin-name", default=os.getenv("PROVISION_ADMIN_NAME", "ConfiRoute Administrator"))
-    parser.add_argument("--reviewer-email", default=os.getenv("PROVISION_REVIEWER_EMAIL") or os.getenv("BOOTSTRAP_REVIEWER_EMAIL") or "")
-    parser.add_argument("--reviewer-name", default=os.getenv("PROVISION_REVIEWER_NAME", "Clinical Reviewer"))
+    parser.add_argument("--admin-email", default=os.getenv("ADMIN_EMAIL") or os.getenv("PROVISION_ADMIN_EMAIL") or os.getenv("BOOTSTRAP_ADMIN_EMAIL") or "")
+    parser.add_argument("--admin-name", default=os.getenv("ADMIN_NAME") or os.getenv("PROVISION_ADMIN_NAME", "ConfiRoute Administrator"))
+    parser.add_argument("--reviewer-email", default=os.getenv("REVIEWER_EMAIL") or os.getenv("PROVISION_REVIEWER_EMAIL") or os.getenv("BOOTSTRAP_REVIEWER_EMAIL") or "")
+    parser.add_argument("--reviewer-name", default=os.getenv("REVIEWER_NAME") or os.getenv("PROVISION_REVIEWER_NAME", "Clinical Reviewer"))
     parser.add_argument("--interactive", action="store_true", help="Prompt interactively for emails/passwords.")
     parser.add_argument("--generate-passwords", action="store_true", help="Generate strong random initial passwords when env vars are omitted.")
     parser.add_argument("--print-generated-once", action="store_true", help="Display generated random passwords once in TTY output.")
     args = parser.parse_args()
 
     admin_email = args.admin_email.strip()
-    admin_pw = (os.getenv("PROVISION_ADMIN_PASSWORD") or os.getenv("BOOTSTRAP_ADMIN_PASSWORD") or "").strip()
+    admin_pw = (os.getenv("ADMIN_PASSWORD") or os.getenv("PROVISION_ADMIN_PASSWORD") or os.getenv("BOOTSTRAP_ADMIN_PASSWORD") or "").strip()
     rev_email = args.reviewer_email.strip()
-    rev_pw = (os.getenv("PROVISION_REVIEWER_PASSWORD") or os.getenv("BOOTSTRAP_REVIEWER_PASSWORD") or "").strip()
+    rev_pw = (os.getenv("REVIEWER_PASSWORD") or os.getenv("PROVISION_REVIEWER_PASSWORD") or os.getenv("BOOTSTRAP_REVIEWER_PASSWORD") or "").strip()
 
     if args.interactive:
         if not admin_email:

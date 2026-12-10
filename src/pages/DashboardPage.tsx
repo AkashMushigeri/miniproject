@@ -133,7 +133,7 @@ export default function DashboardPage({
         low_confidence_threshold: lowTh,
         tier2_accept_threshold: t2Th,
       });
-      setSettingsMsg("Routing thresholds saved to SQLite.");
+      setSettingsMsg("Routing thresholds saved persistently.");
     } catch (err) {
       setSettingsMsg(err instanceof ApiError ? err.message : "Failed to save settings.");
     }
@@ -168,7 +168,7 @@ export default function DashboardPage({
       <p className="mt-2 max-w-[66ch] text-[16px]" style={{ color: "var(--muted)" }}>
         {user.role === "USER"
           ? "Your personal live query routing activity, separated from offline held-out model benchmarks."
-          : "Aggregate live application activity stored in SQLite, separated from offline held-out model benchmarks."}
+          : "Aggregate live application activity stored in the database, separated from offline held-out model benchmarks."}
       </p>
 
       <div className="mt-[28px] flex min-w-0 flex-col gap-5">
@@ -436,7 +436,7 @@ export default function DashboardPage({
             Download results (CSV)
           </button>
           <p className="text-[14px]" style={{ color: "var(--muted)" }}>
-            Live metrics originate strictly from persistent SQLite records. CSV exports are formula-injection sanitized.
+            Live metrics originate strictly from persistent database records. CSV exports are formula-injection sanitized.
           </p>
           {exportErr && (
             <p className="text-[14px]" style={{ color: "var(--red)" }}>

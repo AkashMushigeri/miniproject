@@ -12,6 +12,7 @@ import {
   MessageCircle,
   RefreshCw,
   ShieldCheck,
+  User as UserIcon,
   Users,
   X,
 } from "lucide-react";
@@ -23,11 +24,13 @@ export type PageKey =
   | "my-reviews"
   | "compare"
   | "dashboard"
+  | "profile"
   | "reviewer-dashboard"
   | "queue"
   | "admin-dashboard"
   | "admin-users"
   | "admin-reviewers"
+  | "admin-queries"
   | "admin-settings"
   | "admin-audit-logs";
 
@@ -123,6 +126,12 @@ export default function Sidebar(props: SidebarProps) {
             label="Reviewer Management"
           />
           <NavBtn
+            active={page === "admin-queries"}
+            onClick={() => selectPage("admin-queries")}
+            icon={<Inbox size={17} aria-hidden="true" />}
+            label="Query Management"
+          />
+          <NavBtn
             active={page === "admin-settings"}
             onClick={() => selectPage("admin-settings")}
             icon={<Cpu size={17} aria-hidden="true" />}
@@ -185,6 +194,12 @@ export default function Sidebar(props: SidebarProps) {
         onClick={() => selectPage("dashboard")}
         icon={<LayoutDashboard size={17} aria-hidden="true" />}
         label={role === "USER" ? "User Dashboard" : "Live Activity"}
+      />
+      <NavBtn
+        active={page === "profile"}
+        onClick={() => selectPage("profile")}
+        icon={<UserIcon size={17} aria-hidden="true" />}
+        label="My Profile"
       />
     </nav>
   );

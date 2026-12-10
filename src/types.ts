@@ -34,6 +34,7 @@ export interface EvidenceItem {
 export interface Case {
   id: number;
   user_id?: number;
+  conversation_id?: number | null;
   ts: string;
   updated_at?: string;
   question: string;
@@ -64,6 +65,8 @@ export interface Case {
   model_version?: string | null;
   claimed_by?: string | null;
   claimed_at?: string | null;
+  assigned_by?: string | null;
+  assigned_at?: string | null;
   submitted_by_name?: string | null;
   submitted_by_email?: string | null;
   disclaimer?: string;
@@ -77,6 +80,35 @@ export interface Case {
   } | null;
 }
 
+export interface ChatMessageItem {
+  id: number;
+  conversation_id: number;
+  case_id?: number | null;
+  sender: "user" | "assistant" | "system";
+  content: string;
+  created_at: string;
+}
+
+export interface ConversationSummary {
+  id: number;
+  title: string;
+  subject: string;
+  message_count: number;
+  case_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConversationDetail {
+  id: number;
+  title: string;
+  subject: string;
+  created_at: string;
+  updated_at: string;
+  messages: ChatMessageItem[];
+  cases: Case[];
+}
+
 export interface ConversationTurn {
   question: string;
   answer?: string | null;
@@ -88,6 +120,7 @@ export interface AskInput {
   options: { A: string; B: string; C: string; D: string } | null;
   subject: string;
   context?: string | null;
+  conversation_id?: number | null;
   conversation_history?: ConversationTurn[];
 }
 
@@ -128,6 +161,7 @@ export interface MyReviewsSummary {
 }
 
 export interface ReviewStats {
+  total_received: number;
   total_pending: number;
   waiting_unclaimed: number;
   under_review: number;

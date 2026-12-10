@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, joinedload
 
 from backend.app.database import get_db
-from backend.app.models.case import Case, Review
+from backend.app.models.case import Case, Review, ReviewAssignment
 from backend.app.models.user import User
 from backend.app.schemas import (
     CaseResponse,
@@ -30,6 +30,7 @@ def _review_case_query(db: Session):
         joinedload(Case.review).joinedload(Review.reviewer),
         joinedload(Case.user),
         joinedload(Case.claimed_by),
+        joinedload(Case.assigned_by),
     )
 
 
@@ -159,6 +160,7 @@ def get_review_stats(
     my_claimed = db.query(Case).filter(Case.status == "under_review", Case.claimed_by_id == current_user.id).count()
 
     return ReviewStatsResponse(
+        total_received=total_pending + len(reviews),
         total_pending=total_pending,
         waiting_unclaimed=waiting_unclaimed,
         under_review=under_review,
@@ -243,6 +245,15 @@ def claim_case_for_review(
     case.claimed_by_id = current_user.id
     case.claimed_at = now
     case.updated_at = now
+    db.add(
+        ReviewAssignment(
+            case_id=case.id,
+            reviewer_id=current_user.id,
+            assigned_by_id=None,
+            assignment_type="claim",
+            created_at=now,
+        )
+    )
     log_audit(db, current_user.id, "review.claim", entity_id=case.id, metadata={"reviewer": current_user.email})
     db.commit()
 
@@ -266,10 +277,20 @@ def release_claimed_case(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the claiming reviewer or an admin can release this case.")
 
     now = datetime.now(timezone.utc)
+    prev_reviewer_id = case.claimed_by_id
     case.status = "pending"
     case.claimed_by_id = None
     case.claimed_at = None
     case.updated_at = now
+    db.add(
+        ReviewAssignment(
+            case_id=case.id,
+            reviewer_id=prev_reviewer_id,
+            assigned_by_id=current_user.id,
+            assignment_type="release",
+            created_at=now,
+        )
+    )
     log_audit(db, current_user.id, "review.release", entity_id=case.id)
     db.commit()
 

@@ -34,7 +34,7 @@ if is_sqlite:
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
 Base = declarative_base()
 
-SCHEMA_VERSION = "1.1.0"
+SCHEMA_VERSION = "1.2.0"
 
 
 def get_db():
@@ -60,8 +60,11 @@ def _apply_migrations(target_engine) -> None:
             ("must_change_password", f"BOOLEAN NOT NULL DEFAULT {bool_false}"),
         ],
         "cases": [
+            ("conversation_id", "INTEGER REFERENCES conversations(id) ON DELETE SET NULL"),
             ("claimed_by_id", "INTEGER REFERENCES users(id) ON DELETE SET NULL"),
             ("claimed_at", ts_type),
+            ("assigned_by_id", "INTEGER REFERENCES users(id) ON DELETE SET NULL"),
+            ("assigned_at", ts_type),
         ],
         "reviews": [
             ("rejection_reason", "TEXT"),

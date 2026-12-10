@@ -1,18 +1,29 @@
 """FastAPI application entry point for ConfiRoute."""
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+import logging
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from backend.app.config import get_settings
 from backend.app.database import init_db
 from backend.app.routes import admin, auth, cases, dashboard, review, system
 from backend.app.services.model_service import get_model_bundle
+from backend.app.services.provisioning_service import provision_initial_accounts
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    settings = get_settings()
+    if settings.APP_ENV.strip().lower() == "production" and (
+        not settings.JWT_SECRET_KEY or settings.JWT_SECRET_KEY == "dev-only-insecure-change-me-in-env"
+    ):
+        logger.warning("Production environment detected with default JWT_SECRET_KEY. Set a strong secret in Render!")
     init_db()
+    provision_initial_accounts()
     get_model_bundle()
     yield
 
@@ -50,6 +61,22 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def security_headers_middleware(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        return response
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(_request: Request, exc: Exception):
+        logger.exception("Unhandled server exception: %s", exc)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "An internal server error occurred."},
+        )
 
     app.include_router(auth.router)
     app.include_router(cases.router)

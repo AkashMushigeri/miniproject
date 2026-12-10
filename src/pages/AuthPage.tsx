@@ -36,7 +36,7 @@ const PORTAL_META: Record<
     subtitle: "Clinical & educational review portal. Requires an authorized REVIEWER or ADMIN account.",
     badge: "REVIEWER PORTAL",
     accent: "#1D4763",
-    placeholderEmail: "reviewer@confiroute.org",
+    placeholderEmail: "reviewer@hospital.org",
     icon: <Stethoscope size={16} aria-hidden="true" />,
   },
   ADMIN: {
@@ -44,7 +44,7 @@ const PORTAL_META: Record<
     subtitle: "System administration, user provisioning, analytics, and threshold controls.",
     badge: "ADMIN PORTAL",
     accent: "var(--ink)",
-    placeholderEmail: "admin@confiroute.org",
+    placeholderEmail: "admin@hospital.org",
     icon: <ShieldAlert size={16} aria-hidden="true" />,
   },
 };
@@ -106,6 +106,11 @@ export default function AuthPage({
       }
 
       if (mode === "register") {
+        const pw = password;
+        if (pw.length < 8 || !/[A-Z]/.test(pw) || !/[a-z]/.test(pw) || !/\d/.test(pw)) {
+          setError("Password must be at least 8 characters and include uppercase, lowercase, and a number.");
+          return;
+        }
         const res = await api.register(name.trim(), email.trim(), password);
         saveSession(res.access_token, res.user);
         onAuthenticated(res.user);

@@ -133,12 +133,12 @@ export default function ReviewCaseCard({
       style={{ border: "1px solid var(--line)", borderRadius: 14 }}
       aria-label={`Waiting case ${c.id}, confidence ${c.score.toFixed(2)}`}
     >
-      <div className="flex min-w-0 flex-col gap-4 md:flex-row">
-        <div className="flex min-w-0 justify-center md:order-2 md:w-[190px] md:shrink-0 md:justify-end">
-          <div className="flex min-w-0 flex-col items-center">
+      <div className="flex min-w-0 flex-col gap-5 md:flex-row">
+        <div className="flex w-full min-w-0 justify-center md:order-2 md:w-[240px] md:shrink-0 md:justify-end">
+          <div className="flex w-full min-w-0 flex-col items-center">
             <Gauge score={c.score} size={150} />
             <div className="mt-2 w-full min-w-0">
-              <SignalBars c={c} />
+              <SignalBars c={c} compact />
             </div>
           </div>
         </div>

@@ -14,10 +14,11 @@ from sqlalchemy.orm import Session, joinedload
 from backend.app.config import get_settings
 from backend.app.database import SCHEMA_VERSION, engine, get_db
 from backend.app.models.audit import AuditLog, Setting
-from backend.app.models.case import Case, ModelPrediction, Review
+from backend.app.models.case import Case, ModelPrediction, Review, ReviewAssignment
 from backend.app.models.user import PasswordResetToken, RevokedToken, User
 from backend.app.routes.auth import hash_reset_token, to_user_response
 from backend.app.schemas import (
+    AdminAssignCaseRequest,
     AdminCreateUserRequest,
     AdminCreateUserResponse,
     AdminPasswordResetRequest,
@@ -27,14 +28,16 @@ from backend.app.schemas import (
     AdminUserListResponse,
     AuditLogItem,
     AuditLogListResponse,
+    CaseResponse,
     ReviewerStatsItem,
+    ReviewQueuePageResponse,
     RoleUpdateRequest,
     UserResponse,
     UserStatusUpdateRequest,
 )
 from backend.app.security import hash_password, require_roles, validate_password_strength
 from backend.app.services.audit_service import log_audit
-from backend.app.services.model_service import get_model_bundle
+from backend.app.services.model_service import get_model_bundle, serialize_case
 
 router = APIRouter(prefix="/api/admin", tags=["Admin Portal"])
 
@@ -220,6 +223,12 @@ def update_user_role(
     user = db.query(User).filter(User.id == user_id).first()
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    if user.id == current_user.id and payload.role != "ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot demote your own active administrator account.",
+        )
 
     if user.role == "ADMIN" and user.is_active and payload.role != "ADMIN":
         if _active_admin_count(db) <= 1:
@@ -519,6 +528,160 @@ def admin_system_analytics(
         "daily_usage": daily_usage,
         "monthly_usage": monthly_usage,
     }
+
+
+@router.get("/cases", response_model=ReviewQueuePageResponse)
+def admin_list_all_cases(
+    route_filter: str = Query(default="all", alias="route"),
+    status_filter: str = Query(default="all", alias="status"),
+    subject: str = Query(default=""),
+    reviewer_id: int | None = Query(default=None),
+    search: str = Query(default=""),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=15, ge=1, le=100),
+    current_user: User = Depends(require_roles("ADMIN")),
+    db: Session = Depends(get_db),
+):
+    """Paginated administrative view of ALL chatbot queries across all users, routes, and review states."""
+    q = db.query(Case).options(
+        joinedload(Case.predictions),
+        joinedload(Case.review).joinedload(Review.reviewer),
+        joinedload(Case.user),
+        joinedload(Case.claimed_by),
+        joinedload(Case.assigned_by),
+    )
+
+    rf = (route_filter or "all").strip().lower()
+    if rf in ("direct", "tier2", "human"):
+        q = q.filter(Case.route == rf)
+
+    sf = (status_filter or "all").strip().lower()
+    if sf in ("answered", "pending", "under_review", "resolved"):
+        q = q.filter(Case.status == sf)
+    elif sf == "open":
+        q = q.filter(Case.status.in_(["pending", "under_review"]))
+
+    subj = subject.strip()
+    if subj and subj.lower() != "all":
+        q = q.filter(Case.subject == subj)
+
+    if reviewer_id is not None:
+        q = q.filter(Case.claimed_by_id == reviewer_id)
+
+    rows = q.order_by(Case.created_at.desc(), Case.id.desc()).all()
+
+    s = search.strip().lower()
+    if s:
+        rows = [
+            c
+            for c in rows
+            if s in c.question.lower()
+            or s in c.subject.lower()
+            or str(c.id) == s
+            or (c.user is not None and (s in c.user.name.lower() or s in c.user.email.lower()))
+            or (c.claimed_by is not None and s in c.claimed_by.name.lower())
+        ]
+
+    total = len(rows)
+    total_pages = max(1, math.ceil(total / page_size))
+    start = (page - 1) * page_size
+    items = [serialize_case(c, viewer_role="ADMIN") for c in rows[start : start + page_size]]
+    return ReviewQueuePageResponse(
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
+    )
+
+
+@router.post("/cases/{case_id}/assign", response_model=CaseResponse)
+def admin_assign_case(
+    case_id: int,
+    payload: AdminAssignCaseRequest,
+    current_user: User = Depends(require_roles("ADMIN")),
+    db: Session = Depends(get_db),
+):
+    """Assign or reassign a query to an active REVIEWER or ADMIN account."""
+    case = (
+        db.query(Case)
+        .options(
+            joinedload(Case.predictions),
+            joinedload(Case.review).joinedload(Review.reviewer),
+            joinedload(Case.user),
+            joinedload(Case.claimed_by),
+            joinedload(Case.assigned_by),
+        )
+        .filter(Case.id == case_id)
+        .first()
+    )
+    if case is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case not found.")
+    if case.review is not None or case.status == "resolved":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Resolved cases cannot be reassigned.")
+
+    target = db.query(User).filter(User.id == payload.reviewer_id).first()
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target reviewer not found.")
+    if not target.is_active:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Target reviewer account is deactivated.")
+    if target.role.upper() not in ("REVIEWER", "ADMIN"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only active REVIEWER or ADMIN accounts can be assigned review cases.",
+        )
+
+    now = datetime.now(timezone.utc)
+    is_reassign = case.claimed_by_id is not None and case.claimed_by_id != target.id
+    assignment_type = "admin_reassign" if is_reassign else "admin_assign"
+
+    case.route = "human"
+    case.status = "under_review"
+    case.final_answer = None
+    case.claimed_by_id = target.id
+    case.claimed_at = now
+    case.assigned_by_id = current_user.id
+    case.assigned_at = now
+    case.updated_at = now
+
+    note_clean = (payload.note or "").strip()
+    db.add(
+        ReviewAssignment(
+            case_id=case.id,
+            reviewer_id=target.id,
+            assigned_by_id=current_user.id,
+            assignment_type=assignment_type,
+            note=note_clean or None,
+            created_at=now,
+        )
+    )
+    log_audit(
+        db,
+        current_user.id,
+        "admin.assign_case",
+        entity_id=case.id,
+        metadata={
+            "assignment_type": assignment_type,
+            "reviewer_id": target.id,
+            "reviewer_email": target.email,
+            "note": note_clean,
+        },
+    )
+    db.commit()
+
+    updated = (
+        db.query(Case)
+        .options(
+            joinedload(Case.predictions),
+            joinedload(Case.review).joinedload(Review.reviewer),
+            joinedload(Case.user),
+            joinedload(Case.claimed_by),
+            joinedload(Case.assigned_by),
+        )
+        .filter(Case.id == case.id)
+        .first()
+    )
+    return serialize_case(updated, viewer_role="ADMIN")
 
 
 @router.get("/audit-logs", response_model=AuditLogListResponse)

@@ -7,17 +7,21 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, joinedload
 
 from backend.app.database import get_db
-from backend.app.models.case import Case, ModelPrediction, Review
+from backend.app.models.case import Case, ChatMessage, Conversation, ModelPrediction, Review
 from backend.app.models.user import User
 from backend.app.schemas import (
     AskRequest,
     CaseResponse,
+    ChatMessageResponse,
     CompareRequest,
     CompareResponse,
     CompareSystemBaseline,
+    ConversationDetailResponse,
+    ConversationSummaryResponse,
     EvidenceItem,
     MCQOptions,
     MyReviewsSummaryResponse,
+    RequestReviewPayload,
     SignalScores,
 )
 from backend.app.security import get_current_user, rate_limit_dependency
@@ -34,6 +38,7 @@ def _case_query(db: Session):
         joinedload(Case.review).joinedload(Review.reviewer),
         joinedload(Case.user),
         joinedload(Case.claimed_by),
+        joinedload(Case.assigned_by),
     )
 
 
@@ -55,6 +60,18 @@ def ask_question(
             detail=bundle.load_error or "Model artifacts are not loaded. Run training first.",
         )
 
+    now = datetime.now(timezone.utc)
+    conv: Conversation | None = None
+    if payload.conversation_id is not None:
+        conv = db.query(Conversation).filter(Conversation.id == payload.conversation_id).first()
+        if conv is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+        if conv.user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not authorized to access another user's conversation.",
+            )
+
     thresholds = load_routing_thresholds(db)
     opts_dict = payload.options.model_dump() if payload.options else None
     history_list = (
@@ -62,6 +79,22 @@ def ask_question(
         if payload.conversation_history
         else None
     )
+    if history_list is None and conv is not None:
+        prior_cases = (
+            db.query(Case)
+            .filter(Case.conversation_id == conv.id, Case.user_id == current_user.id)
+            .order_by(Case.created_at.asc(), Case.id.asc())
+            .all()
+        )
+        if prior_cases:
+            history_list = [
+                {
+                    "question": pc.question,
+                    "answer": pc.final_answer or "",
+                    "subject": pc.subject,
+                }
+                for pc in prior_cases[-5:]
+            ]
 
     result = bundle.predict(
         question=payload.question,
@@ -72,9 +105,23 @@ def ask_question(
         conversation_history=history_list,
     )
 
-    now = datetime.now(timezone.utc)
+    if conv is None:
+        title_clean = payload.question.strip()[:120]
+        conv = Conversation(
+            user_id=current_user.id,
+            title=title_clean,
+            subject=payload.subject,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(conv)
+        db.flush()
+    else:
+        conv.updated_at = now
+
     case = Case(
         user_id=current_user.id,
+        conversation_id=conv.id,
         question=payload.question,
         options_json=json.dumps(opts_dict, ensure_ascii=False) if opts_dict else None,
         subject=payload.subject,
@@ -90,6 +137,32 @@ def ask_question(
     )
     db.add(case)
     db.flush()
+
+    db.add(
+        ChatMessage(
+            conversation_id=conv.id,
+            user_id=current_user.id,
+            case_id=case.id,
+            sender="user",
+            content=payload.question,
+            created_at=now,
+        )
+    )
+    assistant_content = (
+        result.final_answer
+        if result.final_answer
+        else f"[{result.status.upper()}] {result.reason}"
+    )
+    db.add(
+        ChatMessage(
+            conversation_id=conv.id,
+            user_id=current_user.id,
+            case_id=case.id,
+            sender="assistant",
+            content=assistant_content,
+            created_at=now,
+        )
+    )
 
     t1_signals_payload = {
         **result.t1_signals_json,
@@ -264,6 +337,136 @@ def get_case(
             detail="You are not authorized to access another user's case.",
         )
     return serialize_case(case, viewer_role=current_user.role)
+
+
+@router.post("/cases/{case_id}/request-review", response_model=CaseResponse)
+def request_human_review(
+    case_id: int,
+    payload: RequestReviewPayload | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Allow a user to submit an answered query to the human reviewer queue."""
+    case = _case_query(db).filter(Case.id == case_id).first()
+    if case is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case not found.")
+    if case.user_id != current_user.id and current_user.role.upper() != "ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not authorized to submit another user's query for review.",
+        )
+    if case.status in ("pending", "under_review"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This query is already in the human review queue.",
+        )
+    if case.status == "resolved" or case.review is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This query has already been reviewed.",
+        )
+
+    now = datetime.now(timezone.utc)
+    user_reason = (payload.reason or "").strip() if payload else ""
+    case.route = "human"
+    case.status = "pending"
+    case.final_answer = None
+    case.routing_reason = (
+        f"User requested human verification: {user_reason}"
+        if user_reason
+        else "Submitted by user for human clinical review."
+    )
+    case.updated_at = now
+    log_audit(
+        db,
+        current_user.id,
+        "case.request_review",
+        entity_id=case.id,
+        metadata={"reason": user_reason or "user_requested"},
+    )
+    db.commit()
+
+    updated = _case_query(db).filter(Case.id == case.id).first()
+    return serialize_case(updated, viewer_role=current_user.role)
+
+
+@router.get("/conversations", response_model=list[ConversationSummaryResponse])
+def list_conversations(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return the authenticated user's persisted chat conversations."""
+    convs = (
+        db.query(Conversation)
+        .filter(Conversation.user_id == current_user.id)
+        .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
+        .all()
+    )
+    out: list[ConversationSummaryResponse] = []
+    for conv in convs:
+        msg_count = db.query(ChatMessage).filter(ChatMessage.conversation_id == conv.id).count()
+        case_count = db.query(Case).filter(Case.conversation_id == conv.id).count()
+        out.append(
+            ConversationSummaryResponse(
+                id=conv.id,
+                title=conv.title,
+                subject=conv.subject,
+                message_count=msg_count,
+                case_count=case_count,
+                created_at=conv.created_at.isoformat(),
+                updated_at=conv.updated_at.isoformat(),
+            )
+        )
+    return out
+
+
+@router.get("/conversations/{conversation_id}", response_model=ConversationDetailResponse)
+def get_conversation_detail(
+    conversation_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Fetch a single persisted conversation and its cases/messages with user isolation."""
+    conv = db.query(Conversation).filter(Conversation.id == conversation_id).first()
+    if conv is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+    if conv.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not authorized to access another user's conversation.",
+        )
+
+    messages = (
+        db.query(ChatMessage)
+        .filter(ChatMessage.conversation_id == conv.id)
+        .order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc())
+        .all()
+    )
+    cases = (
+        _case_query(db)
+        .filter(Case.conversation_id == conv.id)
+        .order_by(Case.created_at.asc(), Case.id.asc())
+        .all()
+    )
+    return ConversationDetailResponse(
+        id=conv.id,
+        title=conv.title,
+        subject=conv.subject,
+        created_at=conv.created_at.isoformat(),
+        updated_at=conv.updated_at.isoformat(),
+        messages=[
+            ChatMessageResponse(
+                id=m.id,
+                conversation_id=m.conversation_id,
+                case_id=m.case_id,
+                sender=m.sender,  # type: ignore[arg-type]
+                content=m.content,
+                created_at=m.created_at.isoformat(),
+            )
+            for m in messages
+        ],
+        cases=[serialize_case(c, viewer_role=current_user.role) for c in cases],
+    )
 
 
 @router.post(

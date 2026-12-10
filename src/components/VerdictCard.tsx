@@ -125,12 +125,16 @@ export default function VerdictCard({
   c,
   gaugeSize = 190,
   showDetail = true,
+  onRequestReview,
 }: {
   c: Case;
   gaugeSize?: number;
   showDetail?: boolean;
+  onRequestReview?: (caseId: number) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
+  const [requestingReview, setRequestingReview] = useState(false);
+  const [reviewReqErr, setReviewReqErr] = useState<string | null>(null);
 
   const isPending = c.status === "pending" || c.status === "under_review";
   const isUnderReview = c.status === "under_review";
@@ -313,6 +317,36 @@ export default function VerdictCard({
                 <SignalBars c={c} />
               </div>
             </details>
+          )}
+
+          {onRequestReview && c.status === "answered" && c.id > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={requestingReview}
+                onClick={async () => {
+                  setReviewReqErr(null);
+                  setRequestingReview(true);
+                  try {
+                    await onRequestReview(c.id);
+                  } catch (err) {
+                    setReviewReqErr(err instanceof Error ? err.message : "Could not submit for review.");
+                  } finally {
+                    setRequestingReview(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-[9px] px-3 text-[13px] font-semibold disabled:opacity-50"
+                style={{ background: "var(--paper)", color: "var(--ink)", border: "1px solid var(--line)", minHeight: 38 }}
+              >
+                <Hand size={14} aria-hidden="true" />
+                {requestingReview ? "Submitting…" : "Submit for human review"}
+              </button>
+              {reviewReqErr && (
+                <span className="text-[12px]" style={{ color: "var(--red)" }}>
+                  {reviewReqErr}
+                </span>
+              )}
+            </div>
           )}
 
           <p className="mt-3 text-[12px]" style={{ color: "var(--muted)" }}>

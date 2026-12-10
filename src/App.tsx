@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ShieldAlert } from "lucide-react";
-import type { AppSettings, AuthUser, Case, LoginPortal } from "./types";
+import type { AppSettings, AuthUser, Case, ConversationSummary, LoginPortal } from "./types";
 import {
   API_BASE,
   EXAMPLES,
@@ -16,6 +16,7 @@ import LandingPage from "./pages/LandingPage";
 import AuthPage from "./pages/AuthPage";
 import ChatPage from "./pages/ChatPage";
 import MyReviewsPage from "./pages/MyReviewsPage";
+import ProfilePage from "./pages/ProfilePage";
 import ReviewerDashboardPage from "./pages/ReviewerDashboardPage";
 import ReviewQueuePage from "./pages/ReviewQueuePage";
 import SideBySidePage from "./pages/SideBySidePage";
@@ -23,6 +24,7 @@ import DashboardPage from "./pages/DashboardPage";
 import AdminDashboardPage from "./pages/AdminDashboardPage";
 import AdminUsersPage from "./pages/AdminUsersPage";
 import AdminReviewersPage from "./pages/AdminReviewersPage";
+import AdminQueriesPage from "./pages/AdminQueriesPage";
 import AdminSettingsPage from "./pages/AdminSettingsPage";
 import AdminAuditLogsPage from "./pages/AdminAuditLogsPage";
 
@@ -74,6 +76,9 @@ function parseRoute(pathname: string): ParsedRoute {
   if (p === "/dashboard") {
     return { view: "app", page: "dashboard", portal: "USER", authMode: "login", lockedPortal: false };
   }
+  if (p === "/profile") {
+    return { view: "app", page: "profile", portal: "USER", authMode: "login", lockedPortal: false };
+  }
   if (p === "/reviewer" || p === "/reviewer/dashboard") {
     return { view: "app", page: "reviewer-dashboard", portal: "REVIEWER", authMode: "login", lockedPortal: true, requiredRole: "REVIEWER" };
   }
@@ -88,6 +93,9 @@ function parseRoute(pathname: string): ParsedRoute {
   }
   if (p === "/admin/reviewers") {
     return { view: "app", page: "admin-reviewers", portal: "ADMIN", authMode: "login", lockedPortal: true, requiredRole: "ADMIN" };
+  }
+  if (p === "/admin/queries") {
+    return { view: "app", page: "admin-queries", portal: "ADMIN", authMode: "login", lockedPortal: true, requiredRole: "ADMIN" };
   }
   if (p === "/admin/settings") {
     return { view: "app", page: "admin-settings", portal: "ADMIN", authMode: "login", lockedPortal: true, requiredRole: "ADMIN" };
@@ -108,6 +116,8 @@ function pageToPath(page: PageKey): string {
       return "/compare";
     case "dashboard":
       return "/dashboard";
+    case "profile":
+      return "/profile";
     case "reviewer-dashboard":
       return "/reviewer/dashboard";
     case "queue":
@@ -118,6 +128,8 @@ function pageToPath(page: PageKey): string {
       return "/admin/users";
     case "admin-reviewers":
       return "/admin/reviewers";
+    case "admin-queries":
+      return "/admin/queries";
     case "admin-settings":
       return "/admin/settings";
     case "admin-audit-logs":
@@ -139,6 +151,8 @@ export default function App() {
   const [user, setUser] = useState<AuthUser | null>(() => getStoredUser());
   const [authChecked, setAuthChecked] = useState(false);
   const [cases, setCases] = useState<Case[]>([]);
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
   const [threadIds, setThreadIds] = useState<number[]>([]);
   const [subject, setSubject] = useState("General");
   const [pending, setPending] = useState(false);
@@ -189,11 +203,13 @@ export default function App() {
   const loadWorkspaceData = useCallback(async (activeUser: AuthUser) => {
     try {
       const reviewerOrAdmin = activeUser.role === "REVIEWER" || activeUser.role === "ADMIN";
-      const [caseList, settings] = await Promise.all([
+      const [caseList, settings, convList] = await Promise.all([
         reviewerOrAdmin ? api.listCases() : api.history(),
         api.getSettings(),
+        api.listConversations().catch(() => [] as ConversationSummary[]),
       ]);
       setCases(caseList);
+      setConversations(convList);
       setAppSettings(settings);
       setAlertLimits({
         escPct: settings.alert_esc_pct,
@@ -242,6 +258,7 @@ export default function App() {
     (loggedInUser: AuthUser) => {
       setUser(loggedInUser);
       setThreadIds([]);
+      setActiveConversationId(null);
       loadWorkspaceData(loggedInUser);
       navigateTo(defaultHomeForRole(loggedInUser.role), true);
     },
@@ -263,6 +280,8 @@ export default function App() {
     clearSession();
     setUser(null);
     setCases([]);
+    setConversations([]);
+    setActiveConversationId(null);
     setThreadIds([]);
     navigateTo(targetLogin, true);
   }, [navigateTo, userRole]);
@@ -298,8 +317,12 @@ export default function App() {
           options,
           subject: subj,
           context,
+          conversation_id: activeConversationId,
           conversation_history: conversationHistory?.length ? conversationHistory : undefined,
         });
+        if (created.conversation_id) {
+          setActiveConversationId(created.conversation_id);
+        }
         setThreadIds((prev) => [...prev, created.id]);
         await loadWorkspaceData(user);
       } catch (err) {
@@ -317,7 +340,32 @@ export default function App() {
         setPending(false);
       }
     },
-    [user, loadWorkspaceData, threadIds, cases]
+    [user, loadWorkspaceData, threadIds, cases, activeConversationId]
+  );
+
+  const handleNewConversation = useCallback(() => {
+    setActiveConversationId(null);
+    setThreadIds([]);
+    setError(null);
+  }, []);
+
+  const handleSelectConversation = useCallback(async (conversationId: number) => {
+    try {
+      setError(null);
+      const detail = await api.getConversation(conversationId);
+      setActiveConversationId(detail.id);
+      setThreadIds(detail.cases.map((c) => c.id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not load conversation.");
+    }
+  }, []);
+
+  const handleRequestReview = useCallback(
+    async (caseId: number) => {
+      await api.requestCaseReview(caseId);
+      await reload();
+    },
+    [reload]
   );
 
   const handleAsk = (q: string, opts: Case["options"], context?: string | null) => {
@@ -479,11 +527,25 @@ export default function App() {
               <ChatPage
                 thread={thread}
                 history={cases.filter((c) => c.user_id === user.id)}
+                conversations={conversations}
+                activeConversationId={activeConversationId}
                 pending={pending}
                 error={error}
                 onAsk={handleAsk}
                 onRetry={handleRetry}
+                onNewConversation={handleNewConversation}
+                onSelectConversation={handleSelectConversation}
+                onRequestReview={handleRequestReview}
                 lastQuestion={lastQuestion}
+              />
+            )}
+            {page === "profile" && (
+              <ProfilePage
+                user={user}
+                cases={cases.filter((c) => c.user_id === user.id)}
+                onOpenChangePassword={() => setChangePwOpen(true)}
+                onOpenChat={() => navigateTo("/app")}
+                onOpenMyReviews={() => navigateTo("/my-reviews")}
               />
             )}
             {page === "my-reviews" && (
@@ -514,6 +576,7 @@ export default function App() {
             {page === "admin-reviewers" && isAdmin && (
               <AdminReviewersPage onOpenQueue={() => navigateTo("/reviewer/queue")} />
             )}
+            {page === "admin-queries" && isAdmin && <AdminQueriesPage />}
             {page === "admin-settings" && isAdmin && (
               <AdminSettingsPage appSettings={appSettings} onUpdateSettings={handleUpdateSettings} />
             )}

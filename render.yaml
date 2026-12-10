@@ -21,6 +21,14 @@ services:
         value: "60"
       - key: DATABASE_URL
         sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: REVIEWER_EMAIL
+        sync: false
+      - key: REVIEWER_PASSWORD
+        sync: false
       - key: FRONTEND_ORIGIN
         value: https://confiroute-miniproject.vercel.app
       - key: HIGH_CONFIDENCE_THRESHOLD
