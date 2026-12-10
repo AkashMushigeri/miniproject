@@ -1,7 +1,7 @@
-"""Database engine (SQLite or PostgreSQL), session management, and versioned initialization."""
+"""Database engine (SQLite or PostgreSQL), session management, and versioned initialization + migrations."""
 
 from datetime import datetime, timezone
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from backend.app.config import PROJECT_ROOT, get_settings
@@ -34,7 +34,7 @@ if is_sqlite:
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
 Base = declarative_base()
 
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "1.1.0"
 
 
 def get_db():
@@ -46,11 +46,45 @@ def get_db():
         db.close()
 
 
+def _apply_migrations(target_engine) -> None:
+    """Idempotently add new columns introduced after initial v1.0.0 schema."""
+    inspector = inspect(target_engine)
+    dialect = target_engine.dialect.name
+    ts_type = "DATETIME" if dialect == "sqlite" else "TIMESTAMP WITH TIME ZONE"
+    bool_false = "0" if dialect == "sqlite" else "FALSE"
+
+    migrations: dict[str, list[tuple[str, str]]] = {
+        "users": [
+            ("updated_at", ts_type),
+            ("last_login_at", ts_type),
+            ("must_change_password", f"BOOLEAN NOT NULL DEFAULT {bool_false}"),
+        ],
+        "cases": [
+            ("claimed_by_id", "INTEGER REFERENCES users(id) ON DELETE SET NULL"),
+            ("claimed_at", ts_type),
+        ],
+        "reviews": [
+            ("rejection_reason", "TEXT"),
+        ],
+    }
+
+    with target_engine.begin() as conn:
+        existing_tables = set(inspector.get_table_names())
+        for table_name, columns in migrations.items():
+            if table_name not in existing_tables:
+                continue
+            existing_cols = {c["name"] for c in inspector.get_columns(table_name)}
+            for col_name, col_def in columns:
+                if col_name not in existing_cols:
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}"))
+
+
 def init_db() -> None:
-    """Create database tables and seed default versioned settings if absent."""
+    """Create database tables, apply incremental migrations, and seed default settings."""
     from backend.app.models import audit, case, user  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    _apply_migrations(engine)
 
     db = SessionLocal()
     try:
@@ -68,6 +102,9 @@ def init_db() -> None:
             existing = db.query(audit.Setting).filter(audit.Setting.setting_key == key).first()
             if existing is None:
                 db.add(audit.Setting(setting_key=key, setting_value=val, updated_at=now))
+            elif key == "schema_version" and existing.setting_value != SCHEMA_VERSION:
+                existing.setting_value = SCHEMA_VERSION
+                existing.updated_at = now
         db.commit()
     finally:
         db.close()

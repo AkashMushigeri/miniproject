@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session, joinedload
 
 from backend.app.database import get_db
-from backend.app.models.case import Case
+from backend.app.models.case import Case, Review
 from backend.app.models.user import User
 from backend.app.security import get_current_user
 from backend.app.services.audit_service import log_audit
@@ -26,7 +26,12 @@ def _sanitize_csv_cell(val: object) -> str:
 
 
 def _visible_cases(db: Session, user: User) -> list[Case]:
-    q = db.query(Case).options(joinedload(Case.predictions), joinedload(Case.review))
+    q = db.query(Case).options(
+        joinedload(Case.predictions),
+        joinedload(Case.review).joinedload(Review.reviewer),
+        joinedload(Case.user),
+        joinedload(Case.claimed_by),
+    )
     if user.role.upper() == "USER":
         q = q.filter(Case.user_id == user.id)
     return q.order_by(Case.created_at.desc(), Case.id.desc()).all()
@@ -44,7 +49,7 @@ def dashboard_summary(
     direct = sum(1 for c in serialized if c.route == "direct")
     tier2 = sum(1 for c in serialized if c.route == "tier2")
     human = sum(1 for c in serialized if c.route == "human")
-    pending = sum(1 for c in serialized if c.status == "pending")
+    pending = sum(1 for c in serialized if c.status in ("pending", "under_review"))
     resolved = sum(1 for c in serialized if c.status == "resolved")
     avg_conf = round(sum(c.score for c in serialized) / total, 4) if total else 0.0
     avg_latency = round(sum(c.latency_ms for c in serialized) / total, 2) if total else 0.0

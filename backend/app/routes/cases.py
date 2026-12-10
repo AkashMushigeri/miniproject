@@ -1,13 +1,13 @@
-"""Question answering, case history, and side-by-side comparison routes."""
+"""Question answering, case history, personal review tracking, and side-by-side comparison routes."""
 
 from datetime import datetime, timezone
 import json
 import time
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, joinedload
 
 from backend.app.database import get_db
-from backend.app.models.case import Case, ModelPrediction
+from backend.app.models.case import Case, ModelPrediction, Review
 from backend.app.models.user import User
 from backend.app.schemas import (
     AskRequest,
@@ -17,6 +17,7 @@ from backend.app.schemas import (
     CompareSystemBaseline,
     EvidenceItem,
     MCQOptions,
+    MyReviewsSummaryResponse,
     SignalScores,
 )
 from backend.app.security import get_current_user, rate_limit_dependency
@@ -25,6 +26,15 @@ from backend.app.services.model_service import get_model_bundle, load_routing_th
 from ml.safety import DISCLAIMER
 
 router = APIRouter(prefix="/api", tags=["Questions & Cases"])
+
+
+def _case_query(db: Session):
+    return db.query(Case).options(
+        joinedload(Case.predictions),
+        joinedload(Case.review).joinedload(Review.reviewer),
+        joinedload(Case.user),
+        joinedload(Case.claimed_by),
+    )
 
 
 @router.post(
@@ -129,12 +139,7 @@ def ask_question(
     )
     db.commit()
 
-    saved = (
-        db.query(Case)
-        .options(joinedload(Case.predictions), joinedload(Case.review))
-        .filter(Case.id == case.id)
-        .first()
-    )
+    saved = _case_query(db).filter(Case.id == case.id).first()
     return serialize_case(saved, viewer_role=current_user.role)
 
 
@@ -147,7 +152,7 @@ def list_cases(
     List cases visible to the current user.
     USER sees only their own cases; REVIEWER/ADMIN see all cases.
     """
-    q = db.query(Case).options(joinedload(Case.predictions), joinedload(Case.review))
+    q = _case_query(db)
     if current_user.role.upper() == "USER":
         q = q.filter(Case.user_id == current_user.id)
     rows = q.order_by(Case.created_at.desc(), Case.id.desc()).all()
@@ -161,13 +166,86 @@ def my_history(
 ):
     """Return the authenticated user's personal question history."""
     rows = (
-        db.query(Case)
-        .options(joinedload(Case.predictions), joinedload(Case.review))
+        _case_query(db)
         .filter(Case.user_id == current_user.id)
         .order_by(Case.created_at.desc(), Case.id.desc())
         .all()
     )
     return [serialize_case(c, viewer_role=current_user.role) for c in rows]
+
+
+@router.get("/my-reviews", response_model=list[CaseResponse])
+def my_reviews(
+    status_filter: str = Query(default="all", alias="status"),
+    q: str = Query(default="", max_length=200),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Return the authenticated user's questions escalated for human review.
+    Strictly scoped to current_user.id and strips internal reviewer notes/identities.
+    """
+    rows = (
+        _case_query(db)
+        .filter(
+            Case.user_id == current_user.id,
+            (Case.route == "human") | (Case.status.in_(["pending", "under_review", "resolved"])),
+        )
+        .order_by(Case.created_at.desc(), Case.id.desc())
+        .all()
+    )
+
+    sf = (status_filter or "all").strip().lower()
+    search = q.strip().lower()
+
+    filtered: list[Case] = []
+    for c in rows:
+        if sf == "pending" and c.status != "pending":
+            continue
+        elif sf == "under_review" and c.status != "under_review":
+            continue
+        elif sf == "approved" and not (c.status == "resolved" and c.review and c.review.decision == "approve"):
+            continue
+        elif sf == "corrected" and not (c.status == "resolved" and c.review and c.review.decision == "edit"):
+            continue
+        elif sf == "rejected" and not (c.status == "resolved" and c.review and c.review.decision == "reject"):
+            continue
+
+        if search and search not in c.question.lower() and search not in c.subject.lower() and str(c.id) != search:
+            continue
+        filtered.append(c)
+
+    # Always use USER view masking on personal review tracking so internal notes never leak
+    return [serialize_case(c, viewer_role="USER") for c in filtered]
+
+
+@router.get("/my-reviews/summary", response_model=MyReviewsSummaryResponse)
+def my_reviews_summary(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Summary counts of the current user's escalated review cases."""
+    rows = (
+        _case_query(db)
+        .filter(
+            Case.user_id == current_user.id,
+            (Case.route == "human") | (Case.status.in_(["pending", "under_review", "resolved"])),
+        )
+        .all()
+    )
+    pending = sum(1 for c in rows if c.status == "pending")
+    under_review = sum(1 for c in rows if c.status == "under_review")
+    approved = sum(1 for c in rows if c.status == "resolved" and c.review and c.review.decision == "approve")
+    corrected = sum(1 for c in rows if c.status == "resolved" and c.review and c.review.decision == "edit")
+    rejected = sum(1 for c in rows if c.status == "resolved" and c.review and c.review.decision == "reject")
+    return MyReviewsSummaryResponse(
+        total_submitted_for_review=len(rows),
+        pending=pending,
+        under_review=under_review,
+        approved=approved,
+        corrected=corrected,
+        rejected=rejected,
+    )
 
 
 @router.get("/cases/{case_id}", response_model=CaseResponse)
@@ -177,12 +255,7 @@ def get_case(
     db: Session = Depends(get_db),
 ):
     """Fetch a single case, enforcing cross-user privacy for standard USER accounts."""
-    case = (
-        db.query(Case)
-        .options(joinedload(Case.predictions), joinedload(Case.review))
-        .filter(Case.id == case_id)
-        .first()
-    )
+    case = _case_query(db).filter(Case.id == case_id).first()
     if case is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case not found.")
     if current_user.role.upper() == "USER" and case.user_id != current_user.id:
@@ -249,6 +322,7 @@ def compare_systems(
         id=0,
         user_id=current_user.id,
         ts=now_iso,
+        updated_at=now_iso,
         question=payload.question,
         options=MCQOptions(**opts_dict) if opts_dict else None,
         subject=payload.subject,

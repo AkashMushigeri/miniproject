@@ -1,11 +1,24 @@
 import type {
+  AdminAnalyticsResponse,
+  AdminCreateUserResponse,
+  AdminPasswordResetResponse,
+  AdminReviewersResponse,
+  AdminUserDetail,
+  AdminUserListResponse,
   AppSettings,
   AskInput,
+  AuditLogListResponse,
   AuthUser,
   Case,
   CompareResponse,
   DashboardSummary,
+  LoginPortal,
   ModelMetricsResponse,
+  MyReviewsSummary,
+  ReviewHistoryResponse,
+  ReviewQueuePage,
+  ReviewStats,
+  SystemStatusResponse,
   TokenResponse,
   UserRole,
 } from "../types";
@@ -127,6 +140,17 @@ export class ApiError extends Error {
   }
 }
 
+function buildQuery(params: Record<string, string | number | boolean | undefined | null>): string {
+  const sp = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && String(v) !== "") {
+      sp.set(k, String(v));
+    }
+  });
+  const s = sp.toString();
+  return s ? `?${s}` : "";
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!API_BASE) {
     throw new ApiError(
@@ -170,14 +194,26 @@ export const api = {
       body: JSON.stringify({ name, email, password }),
     }),
 
-  login: (email: string, password: string) =>
+  login: (email: string, password: string, portal?: LoginPortal) =>
     request<TokenResponse>("/api/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, portal: portal ?? null }),
     }),
 
   logout: () => request<{ message: string }>("/api/auth/logout", { method: "POST" }),
   me: () => request<AuthUser>("/api/auth/me"),
+
+  changePassword: (current_password: string, new_password: string) =>
+    request<{ message: string }>("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ current_password, new_password }),
+    }),
+
+  confirmPasswordReset: (token: string, new_password: string) =>
+    request<{ message: string }>("/api/auth/reset-password/confirm", {
+      method: "POST",
+      body: JSON.stringify({ token, new_password }),
+    }),
 
   ask: (input: AskInput) =>
     request<Case>("/api/ask", {
@@ -189,16 +225,37 @@ export const api = {
   history: () => request<Case[]>("/api/history"),
   getCase: (id: number) => request<Case>(`/api/cases/${id}`),
 
+  myReviews: (params: { status?: string; q?: string } = {}) =>
+    request<Case[]>(`/api/my-reviews${buildQuery(params)}`),
+  myReviewsSummary: () => request<MyReviewsSummary>("/api/my-reviews/summary"),
+
   reviewQueue: () => request<Case[]>("/api/review/queue"),
+  reviewCases: (params: {
+    status?: string;
+    subject?: string;
+    band?: string;
+    risk_only?: boolean;
+    search?: string;
+    page?: number;
+    page_size?: number;
+  } = {}) => request<ReviewQueuePage>(`/api/review/cases${buildQuery(params)}`),
+  reviewStats: () => request<ReviewStats>("/api/review/stats"),
+  reviewHistory: (params: { mine_only?: boolean; decision?: string; page?: number; page_size?: number } = {}) =>
+    request<ReviewHistoryResponse>(`/api/review/history${buildQuery(params)}`),
+  claimReviewCase: (id: number) =>
+    request<Case>(`/api/review/${id}/claim`, { method: "POST" }),
+  releaseReviewCase: (id: number) =>
+    request<Case>(`/api/review/${id}/release`, { method: "POST" }),
   submitReview: (
     id: number,
     decision: "approve" | "edit" | "reject",
     edited_answer: string | null,
-    note: string
+    note: string,
+    rejection_reason?: string | null
   ) =>
     request<Case>(`/api/review/${id}`, {
       method: "POST",
-      body: JSON.stringify({ decision, edited_answer, note }),
+      body: JSON.stringify({ decision, edited_answer, note, rejection_reason: rejection_reason ?? null }),
     }),
 
   compare: (question: string, options: AskInput["options"], subject: string) =>
@@ -218,12 +275,52 @@ export const api = {
       body: JSON.stringify(updates),
     }),
 
-  listUsers: () => request<AuthUser[]>("/api/admin/users"),
+  // Admin endpoints
+  listUsers: (params: { search?: string; role?: string } = {}) =>
+    request<AuthUser[]>(`/api/admin/users${buildQuery(params)}`),
+  listUsersDirectory: (params: {
+    search?: string;
+    role?: string;
+    status?: string;
+    page?: number;
+    page_size?: number;
+  } = {}) => request<AdminUserListResponse>(`/api/admin/users/directory${buildQuery(params)}`),
+  getUserDetail: (userId: number) => request<AdminUserDetail>(`/api/admin/users/${userId}`),
+  createAdminUser: (payload: { name: string; email: string; role: UserRole; password?: string | null }) =>
+    request<AdminCreateUserResponse>("/api/admin/users", {
+      method: "POST",
+      body: JSON.stringify({
+        name: payload.name,
+        email: payload.email,
+        role: payload.role,
+        password: payload.password || null,
+      }),
+    }),
   updateUserRole: (userId: number, role: UserRole) =>
     request<AuthUser>(`/api/admin/users/${userId}/role`, {
       method: "PATCH",
       body: JSON.stringify({ role }),
     }),
+  updateUserStatus: (userId: number, is_active: boolean) =>
+    request<AuthUser>(`/api/admin/users/${userId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ is_active }),
+    }),
+  resetUserPassword: (userId: number, new_password?: string | null) =>
+    request<AdminPasswordResetResponse>(`/api/admin/users/${userId}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify({ new_password: new_password || null }),
+    }),
+  adminReviewers: () => request<AdminReviewersResponse>("/api/admin/reviewers"),
+  adminAnalytics: () => request<AdminAnalyticsResponse>("/api/admin/analytics"),
+  adminAuditLogs: (params: {
+    action?: string;
+    user_id?: number;
+    search?: string;
+    page?: number;
+    page_size?: number;
+  } = {}) => request<AuditLogListResponse>(`/api/admin/audit-logs${buildQuery(params)}`),
+  adminSystemStatus: () => request<SystemStatusResponse>("/api/admin/system-status"),
 
   async downloadExportCsv(): Promise<void> {
     if (!API_BASE) {

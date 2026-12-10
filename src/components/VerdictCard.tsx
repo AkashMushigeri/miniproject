@@ -13,11 +13,13 @@ function chipStyle(band: Case["band"]) {
 function Chip({ c }: { c: Case }) {
   const s = chipStyle(c.band);
   const label =
-    c.band === "green"
-      ? "Answered directly (Tier 1)"
-      : c.band === "yellow"
-        ? "Verified by Tier 2"
-        : "Held for human review";
+    c.status === "under_review"
+      ? "Under human review"
+      : c.band === "green"
+        ? "Answered directly (Tier 1)"
+        : c.band === "yellow"
+          ? "Verified by Tier 2"
+          : "Held for human review";
   const Icon = c.band === "green" ? Check : c.band === "yellow" ? CheckCheck : Hand;
   return (
     <span
@@ -130,7 +132,8 @@ export default function VerdictCard({
 }) {
   const [open, setOpen] = useState(false);
 
-  const isPending = c.status === "pending";
+  const isPending = c.status === "pending" || c.status === "under_review";
+  const isUnderReview = c.status === "under_review";
   const isResolved = c.status === "resolved";
   const isUncalibrated = c.confidence_label?.includes("uncalibrated");
 
@@ -203,21 +206,30 @@ export default function VerdictCard({
                 className="font-serif-display"
                 style={{ fontSize: 21, lineHeight: 1.35, color: "var(--ink)", overflowWrap: "break-word" }}
               >
-                {c.clarification_needed
-                  ? "Clarification needed — please provide a bit more clinical or educational context."
-                  : c.is_abstained && !c.risk_flag && c.reason?.startsWith("Out of scope")
-                    ? "Outside healthcare scope — ConfiRoute only answers educational medical and healthcare questions."
-                    : c.is_abstained && !c.risk_flag
-                      ? "Insufficient verified evidence to answer safely from the local knowledge base."
-                      : "Held for human review. Unverified or high-risk drafts are not released directly."}
+                {isUnderReview
+                  ? "Under clinical review — a reviewer is currently evaluating this question."
+                  : c.clarification_needed
+                    ? "Clarification needed — please provide a bit more clinical or educational context."
+                    : c.is_abstained && !c.risk_flag && c.reason?.startsWith("Out of scope")
+                      ? "Outside healthcare scope — ConfiRoute only answers educational medical and healthcare questions."
+                      : c.is_abstained && !c.risk_flag
+                        ? "Insufficient verified evidence to answer safely from the local knowledge base."
+                        : "Held for human review. Unverified or high-risk drafts are not released directly."}
               </p>
             ) : isResolved && c.review?.decision === "reject" ? (
-              <p
-                className="font-serif-display"
-                style={{ fontSize: 21, lineHeight: 1.35, color: "var(--ink)", overflowWrap: "break-word" }}
-              >
-                This draft answer was rejected by the reviewer and is not shown.
-              </p>
+              <div className="space-y-1.5">
+                <p
+                  className="font-serif-display"
+                  style={{ fontSize: 21, lineHeight: 1.35, color: "var(--ink)", overflowWrap: "break-word" }}
+                >
+                  This draft answer was rejected by the reviewer and is not shown.
+                </p>
+                {c.review.rejection_reason && (
+                  <p className="text-[14px]" style={{ color: "var(--red)" }}>
+                    Reason: {c.review.rejection_reason}
+                  </p>
+                )}
+              </div>
             ) : (
               <FormattedAnswer text={answerLine || ""} />
             )}
@@ -226,13 +238,13 @@ export default function VerdictCard({
             </p>
             {isResolved && c.review && (
               <p className="mt-2 text-[14px]" style={{ color: "var(--ink)", overflowWrap: "break-word" }}>
-                Reviewed by {c.review.reviewer}:{" "}
+                Review outcome:{" "}
                 {c.review.decision === "approve"
-                  ? "approved"
+                  ? "Approved"
                   : c.review.decision === "edit"
-                    ? "corrected"
-                    : "rejected"}
-                {c.review.note ? ` · Note: ${c.review.note}` : ""}
+                    ? "Corrected by clinical review"
+                    : "Rejected"}
+                {c.review.note ? ` · ${c.review.reviewer} · Note: ${c.review.note}` : ""}
               </p>
             )}
           </div>

@@ -1,7 +1,8 @@
 export type Band = "green" | "yellow" | "red";
 export type Route = "direct" | "tier2" | "human";
-export type Status = "answered" | "pending" | "resolved";
+export type Status = "answered" | "pending" | "under_review" | "resolved";
 export type UserRole = "USER" | "REVIEWER" | "ADMIN";
+export type LoginPortal = "USER" | "REVIEWER" | "ADMIN";
 
 export interface AuthUser {
   id: number;
@@ -9,6 +10,8 @@ export interface AuthUser {
   email: string;
   role: UserRole;
   is_active: boolean;
+  must_change_password?: boolean;
+  last_login_at?: string | null;
   created_at: string;
 }
 
@@ -32,6 +35,7 @@ export interface Case {
   id: number;
   user_id?: number;
   ts: string;
+  updated_at?: string;
   question: string;
   options: { A: string; B: string; C: string; D: string } | null;
   subject: string;
@@ -58,10 +62,15 @@ export interface Case {
   latency_ms?: number;
   evidence?: EvidenceItem[];
   model_version?: string | null;
+  claimed_by?: string | null;
+  claimed_at?: string | null;
+  submitted_by_name?: string | null;
+  submitted_by_email?: string | null;
   disclaimer?: string;
   review: {
     decision: "approve" | "edit" | "reject";
     edited_answer: string | null;
+    rejection_reason?: string | null;
     note: string;
     reviewer: string;
     ts: string;
@@ -109,6 +118,57 @@ export interface DashboardSummary {
   average_model_calls: number;
 }
 
+export interface MyReviewsSummary {
+  total_submitted_for_review: number;
+  pending: number;
+  under_review: number;
+  approved: number;
+  corrected: number;
+  rejected: number;
+}
+
+export interface ReviewStats {
+  total_pending: number;
+  waiting_unclaimed: number;
+  under_review: number;
+  total_reviewed: number;
+  approved_cases: number;
+  corrected_cases: number;
+  rejected_cases: number;
+  my_reviewed_count: number;
+  my_claimed_count: number;
+}
+
+export interface ReviewQueuePage {
+  items: Case[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface ReviewHistoryItem {
+  review_id: number;
+  case_id: number;
+  question: string;
+  subject: string;
+  decision: "approve" | "edit" | "reject";
+  final_answer: string | null;
+  rejection_reason?: string | null;
+  note: string;
+  reviewer_id: number;
+  reviewer_name: string;
+  reviewed_at: string;
+}
+
+export interface ReviewHistoryResponse {
+  items: ReviewHistoryItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
 export interface BenchmarkRow {
   dataset: string;
   setup: string;
@@ -146,4 +206,130 @@ export interface AppSettings {
   alert_esc_pct: number;
   alert_backlog: number;
   alert_repeat_low: number;
+}
+
+export interface AdminUserDetail extends AuthUser {
+  total_cases: number;
+  pending_cases: number;
+  total_reviews: number;
+}
+
+export interface AdminUserListResponse {
+  items: AdminUserDetail[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface AdminCreateUserResponse {
+  user: AuthUser;
+  reset_token?: string | null;
+  reset_expires_at?: string | null;
+  message: string;
+}
+
+export interface AdminPasswordResetResponse {
+  message: string;
+  reset_token?: string | null;
+  expires_at?: string | null;
+}
+
+export interface ReviewerStatsItem {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  is_active: boolean;
+  last_login_at?: string | null;
+  currently_under_review: number;
+  total_reviewed: number;
+  approved: number;
+  corrected: number;
+  rejected: number;
+  avg_turnaround_minutes?: number | null;
+  last_reviewed_at?: string | null;
+}
+
+export interface AdminReviewersResponse {
+  reviewers: ReviewerStatsItem[];
+  summary: {
+    total_reviewers: number;
+    active_reviewers: number;
+    pending_unclaimed: number;
+    under_review: number;
+    total_completed: number;
+  };
+}
+
+export interface AdminAnalyticsResponse {
+  users: {
+    total: number;
+    active: number;
+    inactive: number;
+    by_role: { USER: number; REVIEWER: number; ADMIN: number };
+  };
+  questions: {
+    total: number;
+    tier1_direct: number;
+    tier2_verified: number;
+    tier3_human: number;
+    risk_flagged: number;
+    average_confidence: number;
+  };
+  reviews: {
+    total_pending: number;
+    waiting: number;
+    under_review: number;
+    total_completed: number;
+    approved: number;
+    corrected: number;
+    rejected: number;
+  };
+  confidence_histogram: { bin: string; count: number }[];
+  subject_breakdown: { subject: string; total: number; direct: number; tier2: number; human: number; avg_score: number }[];
+  daily_usage: { date: string; total: number; direct: number; tier2: number; human: number }[];
+  monthly_usage: { month: string; total: number; direct: number; tier2: number; human: number }[];
+}
+
+export interface AuditLogItem {
+  id: number;
+  user_id?: number | null;
+  actor_name?: string | null;
+  actor_email?: string | null;
+  actor_role?: string | null;
+  action: string;
+  entity_id?: string | null;
+  timestamp: string;
+  metadata?: Record<string, unknown> | null;
+}
+
+export interface AuditLogListResponse {
+  items: AuditLogItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface SystemStatusResponse {
+  service: string;
+  app_env: string;
+  schema_version: string;
+  database: { connected: boolean; dialect: string; error?: string | null };
+  ml_models: {
+    loaded: boolean;
+    load_error?: string | null;
+    kb_documents: number;
+    tier1_model?: string | null;
+    tier2_model?: string | null;
+    calibrated: boolean;
+  };
+  security: {
+    jwt_algorithm: string;
+    token_expire_minutes: number;
+    using_default_dev_jwt_secret: boolean;
+    revoked_tokens_count: number;
+    audit_logs_count: number;
+  };
 }

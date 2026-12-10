@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     )
 
     DATABASE_URL: str = f"sqlite:///{(PROJECT_ROOT / 'confiroute.db').as_posix()}"
+    APP_ENV: str = "development"
     JWT_SECRET_KEY: str = "dev-only-insecure-change-me-in-env"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60

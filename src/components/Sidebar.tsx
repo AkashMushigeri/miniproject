@@ -1,26 +1,45 @@
 import { useEffect, useRef } from "react";
 import {
-  MessageCircle,
-  Inbox,
+  ClipboardCheck,
   Columns2,
+  Cpu,
+  FileSearch,
+  Inbox,
+  KeyRound,
   LayoutDashboard,
-  RefreshCw,
   LogOut,
   Menu,
+  MessageCircle,
+  RefreshCw,
+  ShieldCheck,
+  Users,
   X,
 } from "lucide-react";
 import type { AppSettings, AuthUser } from "../types";
 import { EXAMPLES, SUBJECTS } from "../lib/api";
 
-export type PageKey = "chat" | "queue" | "compare" | "dashboard";
+export type PageKey =
+  | "chat"
+  | "my-reviews"
+  | "compare"
+  | "dashboard"
+  | "reviewer-dashboard"
+  | "queue"
+  | "admin-dashboard"
+  | "admin-users"
+  | "admin-reviewers"
+  | "admin-settings"
+  | "admin-audit-logs";
 
 interface SidebarProps {
   user: AuthUser;
   onLogout: () => void;
+  onOpenChangePassword: () => void;
   onGoHome?: () => void;
   page: PageKey;
   setPage: (p: PageKey) => void;
   waitingCount: number;
+  myReviewPendingCount: number;
   subject: string;
   setSubject: (s: string) => void;
   onExample: (presetKey: string) => void;
@@ -38,10 +57,12 @@ export default function Sidebar(props: SidebarProps) {
   const {
     user,
     onLogout,
+    onOpenChangePassword,
     onGoHome,
     page,
     setPage,
     waitingCount,
+    myReviewPendingCount,
     subject,
     setSubject,
     onExample,
@@ -55,7 +76,9 @@ export default function Sidebar(props: SidebarProps) {
 
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const canReview = user.role === "REVIEWER" || user.role === "ADMIN";
+  const role = user.role.toUpperCase();
+  const isAdmin = role === "ADMIN";
+  const canReview = role === "REVIEWER" || role === "ADMIN";
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -69,55 +92,108 @@ export default function Sidebar(props: SidebarProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, [mobileOpen, setMobileOpen]);
 
+  const selectPage = (next: PageKey) => {
+    setPage(next);
+    setMobileOpen(false);
+  };
+
   const nav = (
-    <nav aria-label="Main navigation" className="mt-6 flex min-w-0 flex-col gap-1.5">
+    <nav aria-label="Main navigation" className="mt-6 flex min-w-0 flex-col gap-1">
+      {isAdmin && (
+        <>
+          <p className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider" style={{ color: "#9FB8C8" }}>
+            Admin Portal
+          </p>
+          <NavBtn
+            active={page === "admin-dashboard"}
+            onClick={() => selectPage("admin-dashboard")}
+            icon={<LayoutDashboard size={17} aria-hidden="true" />}
+            label="System Analytics"
+          />
+          <NavBtn
+            active={page === "admin-users"}
+            onClick={() => selectPage("admin-users")}
+            icon={<Users size={17} aria-hidden="true" />}
+            label="User Management"
+          />
+          <NavBtn
+            active={page === "admin-reviewers"}
+            onClick={() => selectPage("admin-reviewers")}
+            icon={<ClipboardCheck size={17} aria-hidden="true" />}
+            label="Reviewer Management"
+          />
+          <NavBtn
+            active={page === "admin-settings"}
+            onClick={() => selectPage("admin-settings")}
+            icon={<Cpu size={17} aria-hidden="true" />}
+            label="System Settings"
+          />
+          <NavBtn
+            active={page === "admin-audit-logs"}
+            onClick={() => selectPage("admin-audit-logs")}
+            icon={<FileSearch size={17} aria-hidden="true" />}
+            label="Audit Logs"
+          />
+        </>
+      )}
+
+      {canReview && (
+        <>
+          <p className="mt-3 px-3 pb-1 text-[11px] font-bold uppercase tracking-wider" style={{ color: "#9FB8C8" }}>
+            Reviewer Portal
+          </p>
+          <NavBtn
+            active={page === "reviewer-dashboard"}
+            onClick={() => selectPage("reviewer-dashboard")}
+            icon={<ShieldCheck size={17} aria-hidden="true" />}
+            label="Reviewer Dashboard"
+          />
+          <NavBtn
+            active={page === "queue"}
+            onClick={() => selectPage("queue")}
+            icon={<Inbox size={17} aria-hidden="true" />}
+            label="Review Queue"
+            badge={waitingCount}
+          />
+        </>
+      )}
+
+      <p className={`${canReview ? "mt-3" : ""} px-3 pb-1 text-[11px] font-bold uppercase tracking-wider`} style={{ color: "#9FB8C8" }}>
+        {role === "USER" ? "User Portal" : "Medical QA Workspace"}
+      </p>
       <NavBtn
         active={page === "chat"}
-        onClick={() => {
-          setPage("chat");
-          setMobileOpen(false);
-        }}
-        icon={<MessageCircle size={18} aria-hidden="true" focusable="false" />}
-        label="Chat"
+        onClick={() => selectPage("chat")}
+        icon={<MessageCircle size={17} aria-hidden="true" />}
+        label="Ask Question"
       />
-      {canReview && (
-        <NavBtn
-          active={page === "queue"}
-          onClick={() => {
-            setPage("queue");
-            setMobileOpen(false);
-          }}
-          icon={<Inbox size={18} aria-hidden="true" focusable="false" />}
-          label="Review queue"
-          badge={waitingCount}
-        />
-      )}
+      <NavBtn
+        active={page === "my-reviews"}
+        onClick={() => selectPage("my-reviews")}
+        icon={<ClipboardCheck size={17} aria-hidden="true" />}
+        label="My Review Status"
+        badge={myReviewPendingCount}
+      />
       <NavBtn
         active={page === "compare"}
-        onClick={() => {
-          setPage("compare");
-          setMobileOpen(false);
-        }}
-        icon={<Columns2 size={18} aria-hidden="true" focusable="false" />}
-        label="Side by side"
+        onClick={() => selectPage("compare")}
+        icon={<Columns2 size={17} aria-hidden="true" />}
+        label="Side by Side"
       />
       <NavBtn
         active={page === "dashboard"}
-        onClick={() => {
-          setPage("dashboard");
-          setMobileOpen(false);
-        }}
-        icon={<LayoutDashboard size={18} aria-hidden="true" focusable="false" />}
-        label="Dashboard"
+        onClick={() => selectPage("dashboard")}
+        icon={<LayoutDashboard size={17} aria-hidden="true" />}
+        label={role === "USER" ? "User Dashboard" : "Live Activity"}
       />
     </nav>
   );
 
   const context = (
-    <div className="mt-6 flex min-w-0 flex-col gap-5">
+    <div className="mt-5 flex min-w-0 flex-col gap-4">
       <div>
         <span
-          className="inline-flex min-h-[32px] items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-medium"
+          className="inline-flex min-h-[30px] items-center gap-2 rounded-full px-3 py-1 text-[12px] font-medium"
           style={{ background: "var(--green-tint)", color: "#145339", border: "1px solid #BCE2CE" }}
         >
           <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: "var(--green)" }} aria-hidden="true" />
@@ -128,7 +204,7 @@ export default function Sidebar(props: SidebarProps) {
       {page === "chat" && (
         <>
           <div className="min-w-0">
-            <label htmlFor="subject" className="mb-1.5 block text-[14px] font-medium" style={{ color: "#EAF2F6" }}>
+            <label htmlFor="subject" className="mb-1.5 block text-[13px] font-medium" style={{ color: "#EAF2F6" }}>
               Subject
             </label>
             <select
@@ -136,7 +212,7 @@ export default function Sidebar(props: SidebarProps) {
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               className="w-full rounded-[10px] px-3 text-[14px]"
-              style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 44 }}
+              style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 42 }}
             >
               {SUBJECTS.map((s) => (
                 <option key={s} value={s}>
@@ -146,16 +222,16 @@ export default function Sidebar(props: SidebarProps) {
             </select>
           </div>
           <div className="min-w-0">
-            <p className="mb-2 text-[14px] font-medium" style={{ color: "#EAF2F6" }} id="example-heading">
+            <p className="mb-2 text-[13px] font-medium" style={{ color: "#EAF2F6" }} id="example-heading">
               Try an example
             </p>
-            <div className="flex min-w-0 flex-col gap-2" role="group" aria-labelledby="example-heading">
+            <div className="flex min-w-0 flex-col gap-1.5" role="group" aria-labelledby="example-heading">
               {EXAMPLES.map((p) => (
                 <button
                   key={p.key}
                   onClick={() => onExample(p.key)}
-                  className="rounded-[10px] px-3 text-left text-[14px] transition-colors hover:underline"
-                  style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 44 }}
+                  className="rounded-[9px] px-3 text-left text-[13px] transition-colors hover:underline"
+                  style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 40 }}
                 >
                   {p.label}
                 </button>
@@ -167,41 +243,24 @@ export default function Sidebar(props: SidebarProps) {
               onClick={onRefresh}
               disabled={refreshing}
               aria-live="polite"
-              className="inline-flex w-full items-center justify-center gap-2 rounded-[10px] px-3 text-[14px] font-semibold disabled:opacity-60"
-              style={{ background: "#EAF2F6", color: "var(--ink)", minHeight: 44 }}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-[10px] px-3 text-[13px] font-semibold disabled:opacity-60"
+              style={{ background: "#EAF2F6", color: "var(--ink)", minHeight: 42 }}
             >
-              <RefreshCw size={16} aria-hidden="true" focusable="false" className={refreshing ? "animate-spin" : ""} />
+              <RefreshCw size={15} aria-hidden="true" focusable="false" className={refreshing ? "animate-spin" : ""} />
               {refreshing ? "Syncing…" : "Refresh status"}
             </button>
-            <p className="mt-1.5 text-[13px] leading-snug" style={{ color: "#9FB8C8" }}>
-              Syncs history and reviewer decisions from SQLite.
-            </p>
           </div>
         </>
       )}
 
-      {page === "queue" && (
-        <div className="min-w-0 rounded-[10px] p-3" style={{ background: "#16394F", border: "1px solid #2A4E66" }}>
-          <p className="text-[13px] font-medium" style={{ color: "#EAF2F6" }}>
-            Signed-in reviewer
-          </p>
-          <p className="mt-0.5 text-[14px] font-semibold" style={{ color: "#fff" }}>
-            {user.name}
-          </p>
-          <p className="mt-1 text-[12px]" style={{ color: "#9FB8C8" }}>
-            Reviewer identity is verified server-side from your session token.
-          </p>
-        </div>
-      )}
-
       {page === "dashboard" && (
         <div className="min-w-0">
-          <p className="mb-2 text-[14px] font-medium" style={{ color: "#EAF2F6" }} id="alert-limits-heading">
+          <p className="mb-2 text-[13px] font-medium" style={{ color: "#EAF2F6" }} id="alert-limits-heading">
             Alert limits
           </p>
-          <div className="flex min-w-0 flex-col gap-2.5" role="group" aria-labelledby="alert-limits-heading">
-            <label className="min-w-0 text-[13px]" style={{ color: "#9FB8C8" }} htmlFor="limit-esc">
-              Escalation rate over last 20 (%)
+          <div className="flex min-w-0 flex-col gap-2" role="group" aria-labelledby="alert-limits-heading">
+            <label className="min-w-0 text-[12px]" style={{ color: "#9FB8C8" }} htmlFor="limit-esc">
+              Escalation rate (%)
             </label>
             <input
               id="limit-esc"
@@ -209,13 +268,11 @@ export default function Sidebar(props: SidebarProps) {
               min={1}
               max={100}
               value={alertLimits.escPct}
-              onChange={(e) =>
-                setAlertLimits({ ...alertLimits, escPct: Number(e.target.value) || 0 })
-              }
-              className="w-full rounded-[10px] px-3 text-[14px]"
-              style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 44 }}
+              onChange={(e) => setAlertLimits({ ...alertLimits, escPct: Number(e.target.value) || 0 })}
+              className="w-full rounded-[9px] px-3 text-[13px]"
+              style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 38 }}
             />
-            <label className="min-w-0 text-[13px]" style={{ color: "#9FB8C8" }} htmlFor="limit-backlog">
+            <label className="min-w-0 text-[12px]" style={{ color: "#9FB8C8" }} htmlFor="limit-backlog">
               Review backlog (waiting)
             </label>
             <input
@@ -224,14 +281,12 @@ export default function Sidebar(props: SidebarProps) {
               min={1}
               max={100}
               value={alertLimits.backlog}
-              onChange={(e) =>
-                setAlertLimits({ ...alertLimits, backlog: Number(e.target.value) || 0 })
-              }
-              className="w-full rounded-[10px] px-3 text-[14px]"
-              style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 44 }}
+              onChange={(e) => setAlertLimits({ ...alertLimits, backlog: Number(e.target.value) || 0 })}
+              className="w-full rounded-[9px] px-3 text-[13px]"
+              style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 38 }}
             />
-            <label className="min-w-0 text-[13px]" style={{ color: "#9FB8C8" }} htmlFor="limit-repeat">
-              Repeated low-confidence in one subject
+            <label className="min-w-0 text-[12px]" style={{ color: "#9FB8C8" }} htmlFor="limit-repeat">
+              Repeated low-confidence
             </label>
             <input
               id="limit-repeat"
@@ -239,11 +294,9 @@ export default function Sidebar(props: SidebarProps) {
               min={1}
               max={20}
               value={alertLimits.repeatLow}
-              onChange={(e) =>
-                setAlertLimits({ ...alertLimits, repeatLow: Number(e.target.value) || 0 })
-              }
-              className="w-full rounded-[10px] px-3 text-[14px]"
-              style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 44 }}
+              onChange={(e) => setAlertLimits({ ...alertLimits, repeatLow: Number(e.target.value) || 0 })}
+              className="w-full rounded-[9px] px-3 text-[13px]"
+              style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 38 }}
             />
           </div>
         </div>
@@ -268,14 +321,29 @@ export default function Sidebar(props: SidebarProps) {
         <div className="truncate text-[12px]" style={{ color: "#9FB8C8" }}>
           {user.email}
         </div>
-        <button
-          onClick={onLogout}
-          className="mt-2.5 inline-flex w-full items-center justify-center gap-2 rounded-[8px] px-3 text-[13px] font-semibold"
-          style={{ background: "#0F2A3D", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 40 }}
-        >
-          <LogOut size={14} aria-hidden="true" />
-          Sign out
-        </button>
+        <div className="mt-2.5 flex flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              onOpenChangePassword();
+            }}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-[8px] px-3 text-[12px] font-semibold"
+            style={{ background: "#123247", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 36 }}
+          >
+            <KeyRound size={13} aria-hidden="true" />
+            Change password
+          </button>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-[8px] px-3 text-[13px] font-semibold"
+            style={{ background: "#0F2A3D", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 38 }}
+          >
+            <LogOut size={14} aria-hidden="true" />
+            Sign out
+          </button>
+        </div>
       </div>
       <p className="text-[12px] leading-snug" style={{ color: "#9FB8C8" }}>
         Educational AI prototype. Not professional medical advice.
@@ -399,23 +467,25 @@ function NavBtn({
     <button
       onClick={onClick}
       aria-current={active ? "page" : undefined}
-      className="flex min-w-0 items-center justify-between gap-2 rounded-[10px] px-3 text-[15px] font-medium transition-colors"
+      className="flex min-w-0 items-center justify-between gap-2 rounded-[10px] px-3 text-[14px] font-medium transition-colors"
       style={{
         background: active ? "#1D4763" : "transparent",
         color: "#EAF2F6",
         border: active ? "1px solid #2A4E66" : "1px solid transparent",
-        minHeight: 48,
+        minHeight: 42,
       }}
     >
       <span className="inline-flex min-w-0 items-center gap-2.5">
-        <span style={{ color: active ? "#fff" : "#9FB8C8" }} aria-hidden="true">{icon}</span>
+        <span style={{ color: active ? "#fff" : "#9FB8C8" }} aria-hidden="true">
+          {icon}
+        </span>
         <span className="truncate">{label}</span>
       </span>
       {typeof badge === "number" && badge > 0 && (
         <span
-          className="inline-flex min-h-[24px] min-w-[28px] shrink-0 items-center justify-center rounded-full px-1.5 py-0.5 text-[12px] font-semibold"
+          className="inline-flex min-h-[22px] min-w-[26px] shrink-0 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-semibold"
           style={{ background: "var(--red)", color: "#fff" }}
-          aria-label={`${badge} waiting`}
+          aria-label={`${badge} pending`}
         >
           {badge}
         </span>

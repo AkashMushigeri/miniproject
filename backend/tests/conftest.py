@@ -20,6 +20,8 @@ def test_client(tmp_path, monkeypatch):
 
     # Clear cached settings and rebind database engine to temp SQLite
     from backend.app import config, database
+    from backend.app.security.rate_limit import reset_rate_limiter
+    reset_rate_limiter()
     config.get_settings.cache_clear()
     settings = config.get_settings()
 

@@ -36,6 +36,12 @@ class SlidingWindowRateLimiter:
 _limiter = SlidingWindowRateLimiter()
 
 
+def reset_rate_limiter() -> None:
+    """Clear tracked rate-limit hits (used by isolated test fixtures)."""
+    with _limiter._lock:
+        _limiter._hits.clear()
+
+
 def rate_limit_dependency(bucket: str = "default", max_per_minute: int | None = None):
     """Return a FastAPI dependency enforcing per-IP rate limits."""
 

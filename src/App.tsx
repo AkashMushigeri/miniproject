@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import type { AppSettings, AuthUser, Case } from "./types";
+import { ShieldAlert } from "lucide-react";
+import type { AppSettings, AuthUser, Case, LoginPortal } from "./types";
 import {
   API_BASE,
   EXAMPLES,
@@ -10,42 +11,125 @@ import {
   getStoredUser,
 } from "./lib/api";
 import Sidebar, { type PageKey } from "./components/Sidebar";
+import ChangePasswordModal from "./components/ChangePasswordModal";
 import LandingPage from "./pages/LandingPage";
 import AuthPage from "./pages/AuthPage";
 import ChatPage from "./pages/ChatPage";
+import MyReviewsPage from "./pages/MyReviewsPage";
+import ReviewerDashboardPage from "./pages/ReviewerDashboardPage";
 import ReviewQueuePage from "./pages/ReviewQueuePage";
 import SideBySidePage from "./pages/SideBySidePage";
 import DashboardPage from "./pages/DashboardPage";
+import AdminDashboardPage from "./pages/AdminDashboardPage";
+import AdminUsersPage from "./pages/AdminUsersPage";
+import AdminReviewersPage from "./pages/AdminReviewersPage";
+import AdminSettingsPage from "./pages/AdminSettingsPage";
+import AdminAuditLogsPage from "./pages/AdminAuditLogsPage";
 
-type RouteView = "landing" | "app" | "login";
+type RouteView = "landing" | "login" | "app";
+
+interface ParsedRoute {
+  view: RouteView;
+  page: PageKey;
+  portal: LoginPortal;
+  authMode: "login" | "register" | "reset";
+  lockedPortal: boolean;
+  requiredRole?: "USER" | "REVIEWER" | "ADMIN";
+}
 
 function normalizePathname(raw: string): string {
   const cleaned = raw.replace(/\/+$/, "");
   return cleaned || "/";
 }
 
-function parseRoute(pathname: string): { view: RouteView; page: PageKey } {
+function parseRoute(pathname: string): ParsedRoute {
   const p = normalizePathname(pathname);
-  if (p === "/") return { view: "landing", page: "chat" };
-  if (p === "/app" || p === "/chat") return { view: "app", page: "chat" };
-  if (p === "/queue" || p === "/review") return { view: "app", page: "queue" };
-  if (p === "/compare") return { view: "app", page: "compare" };
-  if (p === "/dashboard") return { view: "app", page: "dashboard" };
-  if (p === "/login" || p === "/register") return { view: "login", page: "chat" };
-  return { view: "landing", page: "chat" };
+  if (p === "/") {
+    return { view: "landing", page: "chat", portal: "USER", authMode: "login", lockedPortal: false };
+  }
+  if (p === "/login") {
+    return { view: "login", page: "chat", portal: "USER", authMode: "login", lockedPortal: false };
+  }
+  if (p === "/register") {
+    return { view: "login", page: "chat", portal: "USER", authMode: "register", lockedPortal: false };
+  }
+  if (p === "/reset-password") {
+    return { view: "login", page: "chat", portal: "USER", authMode: "reset", lockedPortal: false };
+  }
+  if (p === "/reviewer/login") {
+    return { view: "login", page: "reviewer-dashboard", portal: "REVIEWER", authMode: "login", lockedPortal: true };
+  }
+  if (p === "/admin/login") {
+    return { view: "login", page: "admin-dashboard", portal: "ADMIN", authMode: "login", lockedPortal: true };
+  }
+  if (p === "/app" || p === "/chat") {
+    return { view: "app", page: "chat", portal: "USER", authMode: "login", lockedPortal: false };
+  }
+  if (p === "/my-reviews") {
+    return { view: "app", page: "my-reviews", portal: "USER", authMode: "login", lockedPortal: false };
+  }
+  if (p === "/compare") {
+    return { view: "app", page: "compare", portal: "USER", authMode: "login", lockedPortal: false };
+  }
+  if (p === "/dashboard") {
+    return { view: "app", page: "dashboard", portal: "USER", authMode: "login", lockedPortal: false };
+  }
+  if (p === "/reviewer" || p === "/reviewer/dashboard") {
+    return { view: "app", page: "reviewer-dashboard", portal: "REVIEWER", authMode: "login", lockedPortal: true, requiredRole: "REVIEWER" };
+  }
+  if (p === "/reviewer/queue" || p === "/queue" || p === "/review") {
+    return { view: "app", page: "queue", portal: "REVIEWER", authMode: "login", lockedPortal: true, requiredRole: "REVIEWER" };
+  }
+  if (p === "/admin" || p === "/admin/dashboard") {
+    return { view: "app", page: "admin-dashboard", portal: "ADMIN", authMode: "login", lockedPortal: true, requiredRole: "ADMIN" };
+  }
+  if (p === "/admin/users") {
+    return { view: "app", page: "admin-users", portal: "ADMIN", authMode: "login", lockedPortal: true, requiredRole: "ADMIN" };
+  }
+  if (p === "/admin/reviewers") {
+    return { view: "app", page: "admin-reviewers", portal: "ADMIN", authMode: "login", lockedPortal: true, requiredRole: "ADMIN" };
+  }
+  if (p === "/admin/settings") {
+    return { view: "app", page: "admin-settings", portal: "ADMIN", authMode: "login", lockedPortal: true, requiredRole: "ADMIN" };
+  }
+  if (p === "/admin/audit-logs") {
+    return { view: "app", page: "admin-audit-logs", portal: "ADMIN", authMode: "login", lockedPortal: true, requiredRole: "ADMIN" };
+  }
+  return { view: "landing", page: "chat", portal: "USER", authMode: "login", lockedPortal: false };
 }
 
 function pageToPath(page: PageKey): string {
   switch (page) {
     case "chat":
       return "/app";
-    case "queue":
-      return "/queue";
+    case "my-reviews":
+      return "/my-reviews";
     case "compare":
       return "/compare";
     case "dashboard":
       return "/dashboard";
+    case "reviewer-dashboard":
+      return "/reviewer/dashboard";
+    case "queue":
+      return "/reviewer/queue";
+    case "admin-dashboard":
+      return "/admin/dashboard";
+    case "admin-users":
+      return "/admin/users";
+    case "admin-reviewers":
+      return "/admin/reviewers";
+    case "admin-settings":
+      return "/admin/settings";
+    case "admin-audit-logs":
+      return "/admin/audit-logs";
   }
+}
+
+function defaultHomeForRole(role: string): string {
+  const r = role.toUpperCase();
+  if (r === "ADMIN") return "/admin/dashboard";
+  if (r === "REVIEWER") return "/reviewer/dashboard";
+  return "/app";
 }
 
 export default function App() {
@@ -66,6 +150,7 @@ export default function App() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
   const [alertLimits, setAlertLimits] = useState({ escPct: 40, backlog: 5, repeatLow: 3 });
+  const [changePwOpen, setChangePwOpen] = useState(false);
 
   const navigateTo = useCallback((targetPath: string, replace = false) => {
     const next = normalizePathname(targetPath);
@@ -90,9 +175,16 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const { view, page: routePage } = parseRoute(pathname);
-  const canReview = user?.role === "REVIEWER" || user?.role === "ADMIN";
-  const page: PageKey = routePage === "queue" && user && !canReview ? "chat" : routePage;
+  const route = parseRoute(pathname);
+  const { view, page } = route;
+  const userRole = user?.role?.toUpperCase() || "";
+  const canReview = userRole === "REVIEWER" || userRole === "ADMIN";
+  const isAdmin = userRole === "ADMIN";
+
+  const isAuthorizedForRoute =
+    !route.requiredRole ||
+    (route.requiredRole === "REVIEWER" && canReview) ||
+    (route.requiredRole === "ADMIN" && isAdmin);
 
   const loadWorkspaceData = useCallback(async (activeUser: AuthUser) => {
     try {
@@ -135,11 +227,11 @@ export default function App() {
       .finally(() => setAuthChecked(true));
   }, [loadWorkspaceData]);
 
-  // Periodically refresh pending case statuses so reviewer decisions appear automatically
+  // Periodically refresh pending/under_review case statuses so reviewer decisions appear automatically
   useEffect(() => {
     if (!user || view === "landing") return;
-    const hasPending = cases.some((c) => c.status === "pending");
-    if (!hasPending) return;
+    const hasOpen = cases.some((c) => c.status === "pending" || c.status === "under_review");
+    if (!hasOpen) return;
     const timer = window.setInterval(() => {
       loadWorkspaceData(user);
     }, 10000);
@@ -151,14 +243,18 @@ export default function App() {
       setUser(loggedInUser);
       setThreadIds([]);
       loadWorkspaceData(loggedInUser);
-      if (view === "login" || view === "landing") {
-        navigateTo("/app", true);
-      }
+      navigateTo(defaultHomeForRole(loggedInUser.role), true);
     },
-    [loadWorkspaceData, navigateTo, view]
+    [loadWorkspaceData, navigateTo]
   );
 
   const handleLogout = useCallback(async () => {
+    const targetLogin =
+      userRole === "ADMIN"
+        ? "/admin/login"
+        : userRole === "REVIEWER"
+          ? "/reviewer/login"
+          : "/login";
     try {
       await api.logout();
     } catch {
@@ -168,8 +264,8 @@ export default function App() {
     setUser(null);
     setCases([]);
     setThreadIds([]);
-    navigateTo("/app", true);
-  }, [navigateTo]);
+    navigateTo(targetLogin, true);
+  }, [navigateTo, userRole]);
 
   const reload = useCallback(async () => {
     if (!user) return;
@@ -251,9 +347,10 @@ export default function App() {
     id: number,
     decision: "approve" | "edit" | "reject",
     edited: string | null,
-    note: string
+    note: string,
+    rejectionReason?: string | null
   ) => {
-    await api.submitReview(id, decision, edited, note);
+    await api.submitReview(id, decision, edited, note, rejectionReason);
     await reload();
   };
 
@@ -269,18 +366,24 @@ export default function App() {
     [navigateTo]
   );
 
+  // Redirect already-signed-in users away from login/register routes to their portal home
   useEffect(() => {
     if (user && view === "login") {
-      navigateTo("/app", true);
+      navigateTo(defaultHomeForRole(user.role), true);
     }
   }, [user, view, navigateTo]);
 
-  // 1. Landing page is always the first screen at "/"
+  // 1. Landing page is always rendered at "/"
   if (view === "landing") {
-    return <LandingPage onOpenApp={() => navigateTo("/app")} isSignedIn={Boolean(user)} />;
+    return (
+      <LandingPage
+        onOpenApp={() => navigateTo(user ? defaultHomeForRole(user.role) : "/login")}
+        isSignedIn={Boolean(user)}
+      />
+    );
   }
 
-  // 2. App or Login views require auth check
+  // 2. Wait for token verification before rendering protected portals
   if (!authChecked) {
     return (
       <div
@@ -292,10 +395,15 @@ export default function App() {
     );
   }
 
+  // 3. Unauthenticated users see the portal-aware sign-in page
   if (!user) {
     return (
       <AuthPage
+        initialPortal={route.portal}
+        initialMode={route.authMode}
+        lockedPortal={route.lockedPortal}
         onAuthenticated={handleAuthenticated}
+        onNavigate={(p) => navigateTo(p)}
         onBackToLanding={() => navigateTo("/")}
       />
     );
@@ -305,7 +413,10 @@ export default function App() {
     .map((id) => cases.find((c) => c.id === id))
     .filter((c): c is Case => !!c);
 
-  const waitingCount = cases.filter((c) => c.status === "pending").length;
+  const waitingCount = cases.filter((c) => c.status === "pending" || c.status === "under_review").length;
+  const myReviewPendingCount = cases.filter(
+    (c) => c.user_id === user.id && (c.status === "pending" || c.status === "under_review")
+  ).length;
 
   return (
     <div className="min-h-screen min-w-0" style={{ background: "var(--paper)" }}>
@@ -315,10 +426,12 @@ export default function App() {
       <Sidebar
         user={user}
         onLogout={handleLogout}
+        onOpenChangePassword={() => setChangePwOpen(true)}
         onGoHome={() => navigateTo("/")}
         page={page}
         setPage={handleSetPage}
         waitingCount={canReview ? waitingCount : 0}
+        myReviewPendingCount={myReviewPendingCount}
         subject={subject}
         setSubject={setSubject}
         onExample={handleExample}
@@ -331,37 +444,94 @@ export default function App() {
         mobileOpen={mobileOpen}
         setMobileOpen={setMobileOpen}
       />
+
       <main
         id="main-content"
         tabIndex={-1}
         className="min-w-0 max-w-full px-4 pb-10 pt-6 sm:px-6 md:ml-[260px] lg:px-10"
         style={{ overflowX: "clip" }}
       >
-        {page === "chat" && (
-          <ChatPage
-            thread={thread}
-            history={cases}
-            pending={pending}
-            error={error}
-            onAsk={handleAsk}
-            onRetry={handleRetry}
-            lastQuestion={lastQuestion}
-          />
-        )}
-        {page === "queue" && canReview && (
-          <ReviewQueuePage cases={cases} reviewer={user.name} onReview={handleReview} />
-        )}
-        {page === "compare" && <SideBySidePage subject={subject} />}
-        {page === "dashboard" && (
-          <DashboardPage
-            user={user}
-            cases={cases}
-            alertLimits={alertLimits}
-            appSettings={appSettings}
-            onUpdateSettings={handleUpdateSettings}
-          />
+        {!isAuthorizedForRoute ? (
+          <div
+            className="mx-auto mt-10 max-w-[580px] bg-white p-7 text-center"
+            style={{ border: "1px solid var(--red)", borderRadius: 16 }}
+            role="alert"
+          >
+            <ShieldAlert size={36} className="mx-auto mb-3" style={{ color: "var(--red)" }} aria-hidden="true" />
+            <h1 className="font-serif-display text-[26px]" style={{ color: "var(--ink)" }}>
+              Access Denied
+            </h1>
+            <p className="mt-2 text-[15px]" style={{ color: "var(--muted)" }}>
+              Your current role (<strong>{user.role}</strong>) is not authorized to view this portal page.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigateTo(defaultHomeForRole(user.role), true)}
+              className="mt-5 rounded-[10px] px-5 text-[14px] font-semibold"
+              style={{ background: "var(--teal)", color: "#fff", minHeight: 44 }}
+            >
+              Return to your portal
+            </button>
+          </div>
+        ) : (
+          <>
+            {page === "chat" && (
+              <ChatPage
+                thread={thread}
+                history={cases.filter((c) => c.user_id === user.id)}
+                pending={pending}
+                error={error}
+                onAsk={handleAsk}
+                onRetry={handleRetry}
+                lastQuestion={lastQuestion}
+              />
+            )}
+            {page === "my-reviews" && (
+              <MyReviewsPage onOpenChat={() => navigateTo("/app")} />
+            )}
+            {page === "compare" && <SideBySidePage subject={subject} />}
+            {page === "dashboard" && (
+              <DashboardPage
+                user={user}
+                cases={cases.filter((c) => (userRole === "USER" ? c.user_id === user.id : true))}
+                alertLimits={alertLimits}
+                appSettings={appSettings}
+                onUpdateSettings={handleUpdateSettings}
+              />
+            )}
+            {page === "reviewer-dashboard" && canReview && (
+              <ReviewerDashboardPage
+                user={user}
+                onOpenQueue={() => navigateTo("/reviewer/queue")}
+                onCaseUpdated={reload}
+              />
+            )}
+            {page === "queue" && canReview && (
+              <ReviewQueuePage cases={cases} reviewer={user.name} onReview={handleReview} />
+            )}
+            {page === "admin-dashboard" && isAdmin && <AdminDashboardPage />}
+            {page === "admin-users" && isAdmin && <AdminUsersPage currentUser={user} />}
+            {page === "admin-reviewers" && isAdmin && (
+              <AdminReviewersPage onOpenQueue={() => navigateTo("/reviewer/queue")} />
+            )}
+            {page === "admin-settings" && isAdmin && (
+              <AdminSettingsPage appSettings={appSettings} onUpdateSettings={handleUpdateSettings} />
+            )}
+            {page === "admin-audit-logs" && isAdmin && <AdminAuditLogsPage />}
+          </>
         )}
       </main>
+
+      <ChangePasswordModal
+        open={changePwOpen || Boolean(user.must_change_password)}
+        forced={Boolean(user.must_change_password)}
+        onClose={() => setChangePwOpen(false)}
+        onSuccess={async () => {
+          setChangePwOpen(false);
+          const refreshed = await api.me();
+          setUser(refreshed);
+        }}
+      />
     </div>
   );
 }

@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.config import get_settings
 from backend.app.database import init_db
-from backend.app.routes import auth, cases, dashboard, review, system
+from backend.app.routes import admin, auth, cases, dashboard, review, system
 from backend.app.services.model_service import get_model_bundle
 
 
@@ -55,6 +55,7 @@ def create_app() -> FastAPI:
     app.include_router(cases.router)
     app.include_router(review.router)
     app.include_router(dashboard.router)
+    app.include_router(admin.router)
     app.include_router(system.router)
     return app
 

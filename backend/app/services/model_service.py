@@ -58,7 +58,7 @@ def load_routing_thresholds(db: Session) -> RoutingThresholds:
 def serialize_case(c: Case, viewer_role: str = "USER") -> CaseResponse:
     """
     Convert ORM Case + ModelPredictions + Review into CaseResponse.
-    Enforces strict draft protection for ordinary USER accounts on pending high-risk or rejected cases.
+    Enforces strict draft protection and hides internal reviewer metadata/notes from ordinary USER accounts.
     """
     opts = None
     if c.options_json:
@@ -102,20 +102,34 @@ def serialize_case(c: Case, viewer_role: str = "USER") -> CaseResponse:
         except Exception:
             pass
 
+    is_privileged = viewer_role.upper() in ("REVIEWER", "ADMIN")
+
     review_summary = None
     if c.review:
-        reviewer_label = c.review.reviewer.name if c.review.reviewer else f"reviewer-{c.review.reviewer_id}"
-        review_summary = ReviewSummary(
-            decision=c.review.decision,  # type: ignore[arg-type]
-            edited_answer=c.review.edited_answer,
-            note=c.review.note,
-            reviewer=reviewer_label,
-            ts=c.review.reviewed_at.isoformat(),
-        )
+        if is_privileged:
+            reviewer_label = c.review.reviewer.name if c.review.reviewer else f"reviewer-{c.review.reviewer_id}"
+            review_summary = ReviewSummary(
+                decision=c.review.decision,  # type: ignore[arg-type]
+                edited_answer=c.review.edited_answer,
+                rejection_reason=c.review.rejection_reason,
+                note=c.review.note,
+                reviewer=reviewer_label,
+                ts=c.review.reviewed_at.isoformat(),
+            )
+        else:
+            # Never expose reviewer identity, internal notes, or raw edited_answer metadata to USER
+            review_summary = ReviewSummary(
+                decision=c.review.decision,  # type: ignore[arg-type]
+                edited_answer=None,
+                rejection_reason=c.review.rejection_reason if c.review.decision == "reject" else None,
+                note="",
+                reviewer="ConfiRoute Clinical Review",
+                ts=c.review.reviewed_at.isoformat(),
+            )
 
-    is_privileged = viewer_role.upper() in ("REVIEWER", "ADMIN")
     is_rejected = c.review is not None and c.review.decision == "reject"
-    hide_draft = (not is_privileged) and ((c.status == "pending" and c.risk_flag) or is_rejected)
+    is_waiting_review = c.status in ("pending", "under_review")
+    hide_draft = (not is_privileged) and ((is_waiting_review and c.risk_flag) or is_rejected)
 
     tier1_ans = None if hide_draft else (t1.predicted_answer if t1 else "")
     tier2_ans = None if hide_draft else (t2.predicted_answer if t2 else None)
@@ -136,10 +150,23 @@ def serialize_case(c: Case, viewer_role: str = "USER") -> CaseResponse:
         except Exception:
             pass
 
+    claimed_by_label = None
+    submitted_name = None
+    submitted_email = None
+    if is_privileged:
+        if c.claimed_by is not None:
+            claimed_by_label = c.claimed_by.name
+        elif c.claimed_by_id is not None:
+            claimed_by_label = f"reviewer-{c.claimed_by_id}"
+        if c.user is not None:
+            submitted_name = c.user.name
+            submitted_email = c.user.email
+
     return CaseResponse(
         id=c.id,
         user_id=c.user_id,
         ts=c.created_at.isoformat(),
+        updated_at=c.updated_at.isoformat() if c.updated_at else c.created_at.isoformat(),
         question=c.question,
         options=opts,
         subject=c.subject,
@@ -166,5 +193,9 @@ def serialize_case(c: Case, viewer_role: str = "USER") -> CaseResponse:
         latency_ms=total_latency,
         evidence=evidence_list,
         model_version=t1.model_version if t1 else None,
+        claimed_by=claimed_by_label,
+        claimed_at=c.claimed_at.isoformat() if (is_privileged and c.claimed_at) else None,
+        submitted_by_name=submitted_name,
+        submitted_by_email=submitted_email,
         review=review_summary,
     )

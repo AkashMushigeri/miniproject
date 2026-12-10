@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, PenLine, X } from "lucide-react";
+import { Check, Clock, PenLine, Play, RotateCcw, X } from "lucide-react";
 import type { Case } from "../types";
 import Gauge from "../components/Gauge";
 import SignalBars from "../components/SignalBars";
@@ -17,12 +17,23 @@ export default function ReviewCaseCard({
   c,
   reviewer,
   onAction,
+  onClaim,
+  onRelease,
 }: {
   c: Case;
   reviewer: string;
-  onAction: (id: number, decision: "approve" | "edit" | "reject", edited: string | null, note: string) => Promise<void>;
+  onAction: (
+    id: number,
+    decision: "approve" | "edit" | "reject",
+    edited: string | null,
+    note: string,
+    rejectionReason?: string | null
+  ) => Promise<void>;
+  onClaim?: (id: number) => Promise<void>;
+  onRelease?: (id: number) => Promise<void>;
 }) {
   const [correction, setCorrection] = useState("");
+  const [rejectionReason, setRejectionReason] = useState("");
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -37,7 +48,7 @@ export default function ReviewCaseCard({
         aria-live="polite"
       >
         <p className="text-[15px]" style={{ color: "var(--ink)" }}>
-          Saved to database. The user will see your decision after refreshing.
+          Saved to database. The user's My Review Status page has been updated.
         </p>
         <p className="mt-1 text-[14px]" style={{ color: "var(--muted)" }}>
           Case {c.id} · {saved}
@@ -46,21 +57,66 @@ export default function ReviewCaseCard({
     );
   }
 
+  const doClaim = async () => {
+    if (!onClaim) return;
+    setErrMsg(null);
+    setSubmitting(true);
+    try {
+      await onClaim(c.id);
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : "Failed to claim case.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const doRelease = async () => {
+    if (!onRelease) return;
+    setErrMsg(null);
+    setSubmitting(true);
+    try {
+      await onRelease(c.id);
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : "Failed to release case.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const doAction = async (decision: "approve" | "edit" | "reject") => {
     setErrMsg(null);
     const trimmedNote = note.trim();
+    const trimmedReason = rejectionReason.trim();
     const edited = decision === "edit" ? correction.trim() : null;
-    if ((decision === "edit" || decision === "reject") && trimmedNote.length < 3) {
-      setErrMsg("A reviewer note (at least 3 characters) is required for corrections and rejections.");
-      return;
+
+    if (decision === "edit") {
+      if (!edited) {
+        setErrMsg("Please enter a corrected answer first.");
+        return;
+      }
+      if (trimmedNote.length < 3) {
+        setErrMsg("A reviewer note (at least 3 characters) is required for corrections.");
+        return;
+      }
     }
-    if (decision === "edit" && !edited) {
-      setErrMsg("Please enter a corrected answer first.");
-      return;
+
+    if (decision === "reject") {
+      const effectiveReason = trimmedReason || trimmedNote;
+      if (effectiveReason.length < 3) {
+        setErrMsg("A mandatory rejection reason (at least 3 characters) is required to reject an answer.");
+        return;
+      }
     }
+
     setSubmitting(true);
     try {
-      await onAction(c.id, decision, edited, trimmedNote);
+      await onAction(
+        c.id,
+        decision,
+        edited,
+        trimmedNote || (decision === "reject" ? trimmedReason : ""),
+        decision === "reject" ? (trimmedReason || trimmedNote) : null
+      );
       setSaved(
         decision === "approve" ? "Draft approved" : decision === "edit" ? "Correction saved" : "Answer rejected"
       );
@@ -87,31 +143,81 @@ export default function ReviewCaseCard({
           </div>
         </div>
         <div className="min-w-0 flex-1 md:order-1">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <span
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
+              style={{
+                background: c.status === "under_review" ? "var(--amber-tint)" : "#EAF0F4",
+                color: "var(--ink)",
+                border: "1px solid var(--line)",
+              }}
+            >
+              <Clock size={12} aria-hidden="true" />
+              {c.status === "under_review"
+                ? `Under Review${c.claimed_by ? ` · ${c.claimed_by}` : ""}`
+                : "Pending"}
+            </span>
+            {c.risk_flag && (
+              <span
+                className="rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
+                style={{ background: "var(--red-tint)", color: "#8D251F", border: "1px solid var(--red)" }}
+              >
+                High-risk safety hold
+              </span>
+            )}
+            {onClaim && c.status === "pending" && (
+              <button
+                type="button"
+                onClick={doClaim}
+                disabled={submitting}
+                className="inline-flex items-center gap-1 rounded-[8px] px-2.5 text-[12px] font-semibold"
+                style={{ background: "var(--paper)", color: "var(--ink)", border: "1px solid var(--line)", minHeight: 30 }}
+              >
+                <Play size={12} aria-hidden="true" />
+                Start review
+              </button>
+            )}
+            {onRelease && c.status === "under_review" && (
+              <button
+                type="button"
+                onClick={doRelease}
+                disabled={submitting}
+                className="inline-flex items-center gap-1 rounded-[8px] px-2.5 text-[12px] font-semibold"
+                style={{ background: "var(--paper)", color: "var(--muted)", border: "1px solid var(--line)", minHeight: 30 }}
+              >
+                <RotateCcw size={12} aria-hidden="true" />
+                Release claim
+              </button>
+            )}
+          </div>
+
           <h3 className="font-serif-display" style={{ fontSize: 20, lineHeight: 1.3, overflowWrap: "break-word" }}>
             {c.question}
           </h3>
           <p className="mt-1 text-[14px]" style={{ color: "var(--muted)" }}>
             Case {c.id} · {c.subject} · {timeAgo(c.ts)}
+            {c.submitted_by_name ? ` · Submitted by ${c.submitted_by_name}` : ""}
           </p>
           {c.options && (
             <p className="mt-2 min-w-0 text-[14px]" style={{ color: "var(--ink)", overflowWrap: "break-word" }}>
               A. {c.options.A} · B. {c.options.B} · C. {c.options.C} · D. {c.options.D}
             </p>
           )}
-          <p className="mt-3 min-w-0 text-[15px]" style={{ overflowWrap: "break-word" }}>
-            <span style={{ color: "var(--muted)" }}>AI draft: </span>
-            <span className="font-serif-display" style={{ fontSize: 17 }}>
+          <div className="mt-3 rounded-[10px] p-3" style={{ background: "var(--paper)", border: "1px solid var(--line)" }}>
+            <p className="text-[12px] font-semibold uppercase tracking-wide" style={{ color: "var(--muted)" }}>
+              AI-generated candidate ({c.tier_used === 2 ? "Tier 2 verified" : "Tier 1 draft"})
+            </p>
+            <p className="font-serif-display mt-1" style={{ fontSize: 17, color: "var(--ink)", overflowWrap: "break-word" }}>
               {c.tier2_answer ?? c.tier1_answer ?? "No draft available"}
-            </span>
-          </p>
-          <p className="mt-1 min-w-0 text-[14px]" style={{ color: "var(--muted)", overflowWrap: "break-word" }}>
-            {c.reason}
-            {c.risk_flag && " High-risk topic rule applied."}
+            </p>
+          </div>
+          <p className="mt-2 min-w-0 text-[14px]" style={{ color: "var(--muted)", overflowWrap: "break-word" }}>
+            Routing decision: {c.reason}
           </p>
           {c.evidence && c.evidence.length > 0 && (
             <div className="mt-3 rounded-[10px] p-2.5 text-[13px]" style={{ background: "var(--paper)", border: "1px solid var(--line)" }}>
-              <span className="font-semibold" style={{ color: "var(--muted)" }}>Evidence: </span>
-              {c.evidence.slice(0, 2).map((e) => `${e.title} (${e.source})`).join(" · ")}
+              <span className="font-semibold" style={{ color: "var(--muted)" }}>Supporting evidence: </span>
+              {c.evidence.slice(0, 3).map((e) => `${e.title} (${e.source})`).join(" · ")}
             </div>
           )}
         </div>
@@ -134,20 +240,40 @@ export default function ReviewCaseCard({
           rows={2}
           className="w-full min-w-0 rounded-[10px] px-3 py-2 text-[15px]"
           style={{ border: "1px solid var(--line)", background: "var(--paper)", minHeight: 56 }}
-          placeholder="Type an accurate educational answer with appropriate safety framing"
+          placeholder="Provide the verified, accurate educational response..."
         />
-        <label className="min-w-0 text-[14px] font-medium" style={{ color: "var(--ink)" }} htmlFor={`note-${c.id}`}>
-          Reviewer note (required for edits and rejections)
-        </label>
-        <input
-          id={`note-${c.id}`}
-          type="text"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          className="w-full min-w-0 rounded-[10px] px-3 text-[15px]"
-          style={{ border: "1px solid var(--line)", background: "var(--paper)", minHeight: 44 }}
-          placeholder="Reason for approval, correction, or rejection"
-        />
+
+        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+          <div>
+            <label className="min-w-0 text-[14px] font-medium" style={{ color: "var(--ink)" }} htmlFor={`reject-reason-${c.id}`}>
+              Rejection reason (mandatory if rejecting)
+            </label>
+            <input
+              id={`reject-reason-${c.id}`}
+              type="text"
+              value={rejectionReason}
+              onChange={(e) => setRejectionReason(e.target.value)}
+              className="mt-1 w-full min-w-0 rounded-[10px] px-3 text-[14px]"
+              style={{ border: "1px solid var(--line)", background: "var(--paper)", minHeight: 44 }}
+              placeholder="Explain why the AI answer is unsafe or invalid"
+            />
+          </div>
+          <div>
+            <label className="min-w-0 text-[14px] font-medium" style={{ color: "var(--ink)" }} htmlFor={`note-${c.id}`}>
+              Internal review notes (hidden from users)
+            </label>
+            <input
+              id={`note-${c.id}`}
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              className="mt-1 w-full min-w-0 rounded-[10px] px-3 text-[14px]"
+              style={{ border: "1px solid var(--line)", background: "var(--paper)", minHeight: 44 }}
+              placeholder="Audit notes for clinical review team"
+            />
+          </div>
+        </div>
+
         <div className="mt-1 flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap">
           <button
             onClick={() => doAction("approve")}
@@ -178,7 +304,7 @@ export default function ReviewCaseCard({
           </button>
         </div>
         <p className="text-[13px]" style={{ color: "var(--muted)" }}>
-          Reviewing as {reviewer}. Prototype review is for educational workflow verification, not certified clinical sign-off.
+          Reviewing as {reviewer}. All decisions and timestamps are recorded in the audit log.
         </p>
       </div>
     </article>

@@ -21,13 +21,16 @@ class Case(Base):
     confidence_band = Column(String(16), nullable=False, index=True)  # green | yellow | red
     risk_flag = Column(Boolean, nullable=False, default=False)
     risk_reason = Column(String(255), nullable=True)
-    status = Column(String(32), nullable=False, default="answered", index=True)  # answered | pending | resolved
+    status = Column(String(32), nullable=False, default="answered", index=True)  # answered | pending | under_review | resolved
     final_answer = Column(Text, nullable=True)
     routing_reason = Column(Text, nullable=False)
+    claimed_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    claimed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), index=True)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
-    user = relationship("User", back_populates="cases")
+    user = relationship("User", back_populates="cases", foreign_keys=[user_id])
+    claimed_by = relationship("User", foreign_keys=[claimed_by_id])
     predictions = relationship("ModelPrediction", back_populates="case", cascade="all, delete-orphan", order_by="ModelPrediction.tier")
     review = relationship("Review", back_populates="case", uselist=False, cascade="all, delete-orphan")
 
@@ -62,8 +65,9 @@ class Review(Base):
     reviewer_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
     decision = Column(String(32), nullable=False)  # approve | edit | reject
     edited_answer = Column(Text, nullable=True)
+    rejection_reason = Column(Text, nullable=True)
     note = Column(Text, nullable=False, default="")
     reviewed_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
     case = relationship("Case", back_populates="review")
-    reviewer = relationship("User", back_populates="reviews")
+    reviewer = relationship("User", back_populates="reviews", foreign_keys=[reviewer_id])

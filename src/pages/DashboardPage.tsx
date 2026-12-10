@@ -65,7 +65,7 @@ export default function DashboardPage({
   const direct = cases.filter((c) => c.route === "direct").length;
   const tier2 = cases.filter((c) => c.route === "tier2").length;
   const human = cases.filter((c) => c.route === "human").length;
-  const waiting = cases.filter((c) => c.status === "pending").length;
+  const waiting = cases.filter((c) => c.status === "pending" || c.status === "under_review").length;
   const resolved = cases.filter((c) => c.status === "resolved").length;
   const answeredWithoutHuman = cases.filter((c) => c.status !== "pending" && c.route !== "human").length;
   const avgCalls = total ? (cases.reduce((s, c) => s + c.calls, 0) / total).toFixed(2) : "—";

@@ -1,4 +1,4 @@
-"""System health, readiness, model info/metrics, settings, and admin user role routes."""
+"""System health, readiness, model info/metrics, and routing settings routes."""
 
 from datetime import datetime, timezone
 import json
@@ -11,7 +11,7 @@ from backend.app.config import get_settings
 from backend.app.database import get_db
 from backend.app.models.audit import Setting
 from backend.app.models.user import User
-from backend.app.schemas import RoleUpdateRequest, SettingsUpdateRequest, UserResponse
+from backend.app.schemas import SettingsUpdateRequest
 from backend.app.services.audit_service import log_audit
 from backend.app.services.model_service import get_model_bundle
 from backend.app.security import get_current_user, require_roles
@@ -27,7 +27,7 @@ def health():
 
 @router.get("/ready")
 def ready(db: Session = Depends(get_db)):
-    """Readiness probe verifying SQLite connection and trained ML artifacts."""
+    """Readiness probe verifying database connection and trained ML artifacts."""
     try:
         db.execute(text("SELECT 1"))
     except Exception as exc:
@@ -134,7 +134,6 @@ def update_app_settings(
 ):
     """Allow ADMIN users to update routing thresholds and alert limits persistently."""
     updates = payload.model_dump(exclude_none=True)
-    # Ensure low < high invariant
     rows = {r.setting_key: r for r in db.query(Setting).all()}
     high = float(updates.get("high_confidence_threshold", rows["high_confidence_threshold"].setting_value))
     low = float(updates.get("low_confidence_threshold", rows["low_confidence_threshold"].setting_value))
@@ -155,48 +154,3 @@ def update_app_settings(
     log_audit(db, current_user.id, "settings.update", metadata=updates)
     db.commit()
     return get_app_settings(current_user=current_user, db=db)
-
-
-@router.get("/admin/users", response_model=list[UserResponse])
-def list_users(
-    current_user: User = Depends(require_roles("ADMIN")),
-    db: Session = Depends(get_db),
-):
-    """List users for ADMIN role management."""
-    users = db.query(User).order_by(User.id.asc()).all()
-    return [
-        UserResponse(
-            id=u.id,
-            name=u.name,
-            email=u.email,
-            role=u.role,
-            is_active=bool(u.is_active),
-            created_at=u.created_at.isoformat(),
-        )
-        for u in users
-    ]
-
-
-@router.patch("/admin/users/{user_id}/role", response_model=UserResponse)
-def update_user_role(
-    user_id: int,
-    payload: RoleUpdateRequest,
-    current_user: User = Depends(require_roles("ADMIN")),
-    db: Session = Depends(get_db),
-):
-    """Allow ADMIN to update a user's role."""
-    user = db.query(User).filter(User.id == user_id).first()
-    if user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
-    user.role = payload.role
-    log_audit(db, current_user.id, "admin.update_role", entity_id=user.id, metadata={"role": payload.role})
-    db.commit()
-    db.refresh(user)
-    return UserResponse(
-        id=user.id,
-        name=user.name,
-        email=user.email,
-        role=user.role,
-        is_active=bool(user.is_active),
-        created_at=user.created_at.isoformat(),
-    )
