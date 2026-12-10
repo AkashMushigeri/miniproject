@@ -1,0 +1,1 @@
+"""ConfiRoute FastAPI application package."""

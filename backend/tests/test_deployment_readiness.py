@@ -94,3 +94,23 @@ def test_requirements_txt_contains_only_valid_packages():
     assert not any(ln.startswith("PYTHON_VERSION") for ln in lines)
     assert any(ln.startswith("fastapi") for ln in lines)
     assert any(ln.startswith("uvicorn") for ln in lines)
+
+
+
+def test_render_deployment_structure_and_artifacts():
+    root = Path(__file__).resolve().parents[2]
+    req_lines = [
+        ln.strip()
+        for ln in (root / "backend" / "requirements.txt").read_text(encoding="utf-8").splitlines()
+        if ln.strip() and not ln.strip().startswith("#")
+    ]
+    assert any(ln.startswith("uvicorn[standard]") for ln in req_lines)
+    assert (root / "backend" / "__init__.py").is_file()
+    assert (root / "backend" / "app" / "__init__.py").is_file()
+    assert (root / "backend" / ".python-version").read_text(encoding="utf-8").strip() == "3.11.11"
+    render_yml = (root / "render.yaml").read_text(encoding="utf-8")
+    assert "python -m uvicorn backend.app.main:app" in render_yml
+    assert "--port $PORT" in render_yml
+    for name in REQUIRED_ARTIFACTS:
+        art_path = root / "artifacts" / name
+        assert art_path.is_file() and art_path.stat().st_size > 0, f"Missing required artifact: {name}"
