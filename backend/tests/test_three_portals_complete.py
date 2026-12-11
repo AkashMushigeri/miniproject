@@ -30,15 +30,18 @@ def test_portal_login_rbac_jwt_expiry_and_revocation(test_client):
     assert reg.json()["user"]["role"] == "USER"
     user_tok = reg.json()["access_token"]
 
-    # Portal-verified logins
+    # Strict portal-verified logins (each role may only enter its dedicated portal)
     assert _login(client, "pstudent@example.com", "UserPass123!", portal="USER").status_code == 200
     assert _login(client, "pstudent@example.com", "UserPass123!", portal="REVIEWER").status_code == 403
     assert _login(client, "pstudent@example.com", "UserPass123!", portal="ADMIN").status_code == 403
 
+    assert _login(client, "rev@example.com", "RevPass123!", portal="USER").status_code == 403
     assert _login(client, "rev@example.com", "RevPass123!", portal="REVIEWER").status_code == 200
     assert _login(client, "rev@example.com", "RevPass123!", portal="ADMIN").status_code == 403
     rev_tok = _login(client, "rev@example.com", "RevPass123!", portal="REVIEWER").json()["access_token"]
 
+    assert _login(client, "admin@example.com", "AdmPass123!", portal="USER").status_code == 403
+    assert _login(client, "admin@example.com", "AdmPass123!", portal="REVIEWER").status_code == 403
     assert _login(client, "admin@example.com", "AdmPass123!", portal="ADMIN").status_code == 200
     adm_tok = _login(client, "admin@example.com", "AdmPass123!", portal="ADMIN").json()["access_token"]
 
@@ -208,7 +211,7 @@ def test_admin_user_provisioning_role_safety_password_reset_analytics_and_audit(
     adm_tok = _login(client, "admin@example.com", "AdmPass123!", portal="ADMIN").json()["access_token"]
     adm_hdr = {"Authorization": f"Bearer {adm_tok}"}
 
-    # 1. Last-active-admin protection: cannot demote or deactivate the sole active ADMIN
+    # 1. Fixed single-account protection: cannot demote/deactivate sole ADMIN or create extra REVIEWER/ADMIN
     users = client.get("/api/admin/users", headers=adm_hdr).json()
     admin_user = next(u for u in users if u["email"] == "admin@example.com")
     assert (
@@ -217,7 +220,7 @@ def test_admin_user_provisioning_role_safety_password_reset_analytics_and_audit(
             json={"role": "USER"},
             headers=adm_hdr,
         ).status_code
-        == 400
+        == 403
     )
     assert (
         client.patch(
@@ -227,20 +230,46 @@ def test_admin_user_provisioning_role_safety_password_reset_analytics_and_audit(
         ).status_code
         == 400
     )
+    assert (
+        client.post(
+            "/api/admin/users",
+            json={"name": "Extra Reviewer", "email": "extra.rev@hospital.org", "role": "REVIEWER"},
+            headers=adm_hdr,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/admin/users",
+            json={"name": "Extra Admin", "email": "extra.adm@hospital.org", "role": "ADMIN"},
+            headers=adm_hdr,
+        ).status_code
+        == 403
+    )
 
-    # 2. Admin creates a REVIEWER account with one-time reset token (no plaintext password in response)
-    created_rev = client.post(
+    # 2. Admin creates a standard USER account with one-time reset token (no plaintext password in response)
+    created_user = client.post(
         "/api/admin/users",
-        json={"name": "Dr. Kavita Rao", "email": "kavita@hospital.org", "role": "REVIEWER"},
+        json={"name": "Dr. Kavita Rao", "email": "kavita@hospital.org", "role": "USER"},
         headers=adm_hdr,
     )
-    assert created_rev.status_code == 201
-    cr_data = created_rev.json()
-    assert cr_data["user"]["role"] == "REVIEWER"
+    assert created_user.status_code == 201
+    cr_data = created_user.json()
+    assert cr_data["user"]["role"] == "USER"
     assert "password" not in cr_data
     assert "password_hash" not in cr_data["user"]
     reset_tok = cr_data["reset_token"]
     assert reset_tok and len(reset_tok) >= 20
+
+    # Role promotion of USER to REVIEWER or ADMIN is blocked
+    assert (
+        client.patch(
+            f"/api/admin/users/{cr_data['user']['id']}/role",
+            json={"role": "REVIEWER"},
+            headers=adm_hdr,
+        ).status_code
+        == 403
+    )
 
     # Complete password setup via /api/auth/reset-password/confirm
     confirm = client.post(
@@ -257,10 +286,11 @@ def test_admin_user_provisioning_role_safety_password_reset_analytics_and_audit(
         == 400
     )
 
-    # New reviewer logs into Reviewer Portal and changes password
-    rev_login = _login(client, "kavita@hospital.org", "KavitaStrong99!", portal="REVIEWER")
-    assert rev_login.status_code == 200
-    k_tok = rev_login.json()["access_token"]
+    # New user logs into User Portal and changes password (cannot enter Reviewer Portal)
+    assert _login(client, "kavita@hospital.org", "KavitaStrong99!", portal="REVIEWER").status_code == 403
+    usr_login = _login(client, "kavita@hospital.org", "KavitaStrong99!", portal="USER")
+    assert usr_login.status_code == 200
+    k_tok = usr_login.json()["access_token"]
     assert (
         client.post(
             "/api/auth/change-password",
@@ -269,14 +299,14 @@ def test_admin_user_provisioning_role_safety_password_reset_analytics_and_audit(
         ).status_code
         == 200
     )
-    assert _login(client, "kavita@hospital.org", "KavitaRotated88!", portal="REVIEWER").status_code == 200
+    assert _login(client, "kavita@hospital.org", "KavitaRotated88!", portal="USER").status_code == 200
 
-    # 3. Admin deactivates reviewer -> login blocked
+    # 3. Admin deactivates user -> login blocked
     k_id = cr_data["user"]["id"]
     deact = client.patch(f"/api/admin/users/{k_id}/status", json={"is_active": False}, headers=adm_hdr)
     assert deact.status_code == 200
     assert deact.json()["is_active"] is False
-    assert _login(client, "kavita@hospital.org", "KavitaRotated88!", portal="REVIEWER").status_code == 403
+    assert _login(client, "kavita@hospital.org", "KavitaRotated88!", portal="USER").status_code == 403
 
     # Reactivate & reset password via admin
     assert client.patch(f"/api/admin/users/{k_id}/status", json={"is_active": True}, headers=adm_hdr).status_code == 200
@@ -289,7 +319,7 @@ def test_admin_user_provisioning_role_safety_password_reset_analytics_and_audit(
     assert directory["items"][0]["email"] == "kavita@hospital.org"
 
     reviewers = client.get("/api/admin/reviewers", headers=adm_hdr).json()
-    assert reviewers["summary"]["total_reviewers"] >= 2
+    assert reviewers["summary"]["total_reviewers"] == 1
 
     analytics = client.get("/api/admin/analytics", headers=adm_hdr).json()
     assert analytics["users"]["total"] >= 3
@@ -305,7 +335,7 @@ def test_production_provisioning_script_rejects_dev_passwords(tmp_path, monkeypa
     from scripts import provision_accounts
 
     with pytest.raises(ValueError):
-        provision_accounts._validate_prod_password("AdminPass123!", "ADMIN")
+        provision_accounts._validate_prod_password("password123!", "ADMIN")
     with pytest.raises(ValueError):
         provision_accounts._validate_prod_password("short1!", "ADMIN")
     # Generated password passes all production complexity rules
@@ -314,7 +344,7 @@ def test_production_provisioning_script_rejects_dev_passwords(tmp_path, monkeypa
 
 
 def test_startup_provisioning_from_env_vars_and_idempotency(test_client, monkeypatch):
-    _, database = test_client
+    client, database = test_client
     from backend.app.config import get_settings
     from backend.app.security.passwords import verify_password
     from backend.app.services.provisioning_service import provision_initial_accounts
@@ -329,23 +359,36 @@ def test_startup_provisioning_from_env_vars_and_idempotency(test_client, monkeyp
     res1 = provision_initial_accounts()
     assert res1 == {"admin": "prod.admin@confiroute.org", "reviewer": "prod.reviewer@confiroute.org"}
 
-    # Repeatable across restarts without creating duplicates
+    # Repeatable across restarts without creating duplicates, and demotes extra privileged accounts
     res2 = provision_initial_accounts()
     assert res2 == res1
 
     with database.SessionLocal() as db:
-        admins = db.query(User).filter(User.email == "prod.admin@confiroute.org").all()
-        revs = db.query(User).filter(User.email == "prod.reviewer@confiroute.org").all()
-        assert len(admins) == 1
-        assert len(revs) == 1
-        assert admins[0].role == "ADMIN"
-        assert revs[0].role == "REVIEWER"
-        assert admins[0].password_hash.startswith("$argon2")
-        assert verify_password("ProdAdminStrong!99", admins[0].password_hash)
+        all_admins = db.query(User).filter(User.role == "ADMIN").all()
+        all_revs = db.query(User).filter(User.role == "REVIEWER").all()
+        assert len(all_admins) == 1 and all_admins[0].email == "prod.admin@confiroute.org"
+        assert len(all_revs) == 1 and all_revs[0].email == "prod.reviewer@confiroute.org"
+        assert all_admins[0].password_hash.startswith("$argon2")
+        assert verify_password("ProdAdminStrong!99", all_admins[0].password_hash)
+        assert all_revs[0].password_hash.startswith("$argon2")
+        assert verify_password("ProdRevStrong!99", all_revs[0].password_hash)
 
-    # Weak password rejected in production
+    # Verify login works only on respective portals and RBAC holds
+    assert _login(client, "prod.reviewer@confiroute.org", "ProdRevStrong!99", portal="REVIEWER").status_code == 200
+    assert _login(client, "prod.reviewer@confiroute.org", "ProdRevStrong!99", portal="ADMIN").status_code == 403
+    assert _login(client, "prod.reviewer@confiroute.org", "WrongPassword!", portal="REVIEWER").status_code == 401
+    assert _login(client, "prod.admin@confiroute.org", "ProdAdminStrong!99", portal="ADMIN").status_code == 200
+    assert _login(client, "prod.admin@confiroute.org", "ProdAdminStrong!99", portal="REVIEWER").status_code == 403
+
+    # Updating password safely updates existing account without duplicates
+    monkeypatch.setenv("ADMIN_PASSWORD", "ProdAdminUpdated!77")
+    get_settings.cache_clear()
+    provision_initial_accounts()
+    assert _login(client, "prod.admin@confiroute.org", "ProdAdminUpdated!77", portal="ADMIN").status_code == 200
+
+    # Weak password rejected
     monkeypatch.setenv("ADMIN_EMAIL", "weak.admin@confiroute.org")
-    monkeypatch.setenv("ADMIN_PASSWORD", "AdminPass123!")
+    monkeypatch.setenv("ADMIN_PASSWORD", "password")
     get_settings.cache_clear()
     with pytest.raises(ValueError):
         provision_initial_accounts()

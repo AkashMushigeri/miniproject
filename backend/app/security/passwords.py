@@ -7,9 +7,6 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 _hasher = PasswordHasher()
 
 KNOWN_WEAK_PASSWORDS = {
-    "adminpass123!",
-    "reviewerpass123!",
-    "studentpass123!",
     "password123!",
     "password",
     "12345678",

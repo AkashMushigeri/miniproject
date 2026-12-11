@@ -33,7 +33,7 @@ const PORTAL_META: Record<
   },
   REVIEWER: {
     title: "Reviewer Sign In",
-    subtitle: "Clinical & educational review portal. Requires an authorized REVIEWER or ADMIN account.",
+    subtitle: "Clinical & educational review portal. Requires the authorized REVIEWER account.",
     badge: "REVIEWER PORTAL",
     accent: "#1D4763",
     placeholderEmail: "reviewer@hospital.org",

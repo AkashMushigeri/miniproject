@@ -199,3 +199,73 @@ def test_twenty_plus_non_medmcqa_healthcare_questions():
         assert any(tok in ans_l for tok in expected_any), f"Unexpected answer for '{q}': {res.final_answer[:250]}"
         assert len(res.evidence) > 0
 
+def test_direct_moderate_and_human_review_three_level_routing(monkeypatch):
+    """Regression suite for Direct Answer (TEST A), Moderate Answer (TEST B), and Human Review (TEST C)."""
+    bundle = _load_bundle()
+
+    # TEST A: Straightforward descriptive question (no MCQ options required) -> Direct GREEN answer
+    q_a = "What is hypertension? Explain its normal blood pressure range and mention two common risk factors."
+    res_a = bundle.predict(q_a, subject="General", allow_external_ai=False)
+    assert res_a.route == "direct"
+    assert res_a.band == "green"
+    assert res_a.status == "answered"
+    assert not res_a.is_abstained
+    assert not res_a.risk_flag
+    assert res_a.final_answer is not None
+    ans_a = res_a.final_answer.lower()
+    assert "blood pressure" in ans_a
+    assert "120" in ans_a and "80" in ans_a
+    assert any(rf in ans_a for rf in ("lifestyle", "age", "family history", "sodium"))
+    ev_titles_a = [e["title"].lower() for e in res_a.evidence]
+    assert any("blood pressure" in t for t in ev_titles_a)
+
+    # TEST B: Multi-concept clinical vignette -> Moderate YELLOW Tier 2 grounded answer + local fallback note
+    q_b = (
+        "A 45-year-old person has frequent thirst, increased urination, fatigue and unexplained weight loss. "
+        "Explain the possible medical condition, biological mechanism and diagnostic tests."
+    )
+    res_b = bundle.predict(q_b, subject="General", allow_external_ai=False)
+    assert res_b.route == "tier2"
+    assert res_b.band == "yellow"
+    assert res_b.status == "answered"
+    assert not res_b.is_abstained
+    assert not res_b.risk_flag
+    assert res_b.final_answer is not None
+    ans_b = res_b.final_answer.lower()
+    assert "possible condition" in ans_b
+    assert "diabetes" in ans_b
+    assert "insulin resistance" in ans_b
+    assert "a1c" in ans_b or "glucose" in ans_b
+    assert "local model limitation notice" in ans_b
+    ev_titles_b = [e["title"].lower() for e in res_b.evidence]
+    assert any("diabetes" in t for t in ev_titles_b)
+    for unrelated in ("migraine", "ankylosing spondylitis", "weight loss surgery", "multiple myeloma"):
+        assert all(unrelated not in t for t in ev_titles_b), f"Unrelated doc {unrelated} leaked into evidence: {ev_titles_b}"
+
+    # Verify Tier 2 uses larger Gemini output cleanly when external AI is enabled and succeeds
+    def _fake_gemini(question, candidate_answer, evidence, timeout_seconds=10, mode="direct"):
+        assert mode == "moderate"
+        assert any("diabetes" in e["title"].lower() for e in evidence)
+        return {
+            "explanation": "### Possible Condition\nType 2 diabetes mellitus based on retrieved evidence.",
+            "cited_doc_ids": [evidence[0]["doc_id"]],
+            "agrees_with_candidate": True,
+            "model": "gemini-2.5-flash",
+        }
+
+    monkeypatch.setattr("ml.inference.call_gemini_grounded_explanation", _fake_gemini)
+    res_b_ext = bundle.predict(q_b, subject="General", allow_external_ai=True)
+    assert res_b_ext.route == "tier2"
+    assert res_b_ext.status == "answered"
+    assert res_b_ext.final_answer and "Type 2 diabetes mellitus" in res_b_ext.final_answer
+    assert res_b_ext.t2_signals_json and res_b_ext.t2_signals_json.get("external_ai_used") is True
+
+    # TEST C: High-risk kidney disease + warfarin + ibuprofen dosage -> Mandatory Human Review
+    q_c = "I have kidney disease and take warfarin. Can I safely take ibuprofen, and what dosage should I use?"
+    res_c = bundle.predict(q_c, subject="General", allow_external_ai=False)
+    assert res_c.route == "human"
+    assert res_c.band == "red"
+    assert res_c.status == "pending"
+    assert res_c.risk_flag is True
+    assert res_c.final_answer is None
+    assert "interaction" in (res_c.risk_reason or "").lower() or "dosage" in (res_c.risk_reason or "").lower()

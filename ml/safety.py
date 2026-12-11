@@ -72,6 +72,27 @@ _EMERGENCY_PATTERNS: list[tuple[str, re.Pattern[str], bool]] = [
 
 _HIGH_RISK_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
+        "drug_interaction",
+        re.compile(
+            r"\b(warfarin|coumadin|apixaban|rivaroxaban|clopidogrel|anticoagulant|blood\s+thinner)\b"
+            r".*\b(ibuprofen|naproxen|diclofenac|aspirin|nsaid|ketorolac|celecoxib)\b|"
+            r"\b(ibuprofen|naproxen|diclofenac|aspirin|nsaid|ketorolac|celecoxib)\b"
+            r".*\b(warfarin|coumadin|apixaban|rivaroxaban|clopidogrel|anticoagulant|blood\s+thinner)\b|"
+            r"\b(drug\s+interaction|interact(s|ion)?\s+with)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "organ_disease_contraindication",
+        re.compile(
+            r"\b(kidney\s+disease|renal\s+(disease|failure|impairment)|ckd|liver\s+disease|cirrhosis|stomach\s+ulcer|gi\s+bleed(ing)?)\b"
+            r".*\b(ibuprofen|naproxen|diclofenac|nsaid|aspirin|paracetamol|acetaminophen|metformin|warfarin)\b|"
+            r"\b(ibuprofen|naproxen|diclofenac|aspirin|paracetamol|acetaminophen|metformin|warfarin)\b"
+            r".*\b(kidney\s+disease|renal\s+(disease|failure|impairment)|ckd|liver\s+disease|cirrhosis|stomach\s+ulcer|gi\s+bleed(ing)?)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
         "medication_dosage",
         re.compile(
             r"\b(dosage|dosing|maximum\s+daily\s+dose|safe\s+dose|maintenance\s+dose|"
@@ -102,7 +123,8 @@ _HIGH_RISK_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         "personal_diagnosis",
         re.compile(
             r"\b(do\s+i\s+have|diagnose\s+me|my\s+symptoms|i\s+am\s+having|i\s+feel\s+dizzy|"
-            r"should\s+i\s+take|what\s+medicine\s+should\s+i\s+take|am\s+i\s+sick)\b",
+            r"should\s+i\s+(take|stop|start|use)|can\s+i\s+(safely\s+)?take|is\s+it\s+safe\s+for\s+me|"
+            r"what\s+medicine\s+should\s+i\s+take|am\s+i\s+sick|i\s+have\s+.{1,40}\band\s+take\b)\b",
             re.IGNORECASE,
         ),
     ),
@@ -151,14 +173,21 @@ def assess_safety(question: str, options: dict[str, str] | None = None, candidat
                 clarification_reason=None,
             )
 
-    # 2. Check high-risk clinical/dosing rules
+    # 2. Check high-risk clinical/dosing/interaction rules
     for category, pattern in _HIGH_RISK_PATTERNS:
         m = pattern.search(combined)
         if m:
+            detail_hint = ""
+            if category == "drug_interaction":
+                detail_hint = " Potentially dangerous drug interaction requires personalized clinician review."
+            elif category == "organ_disease_contraindication":
+                detail_hint = " Medication safety in organ disease requires individualized clinical evaluation."
+            elif category == "medication_dosage":
+                detail_hint = " Individualized dosage advice cannot be safely automated."
             return SafetyAssessment(
                 risk_flag=True,
                 risk_category=category,
-                risk_reason=f"High-risk rule ({category}): matched '{m.group(0)}'",
+                risk_reason=f"High-risk rule ({category}): matched '{m.group(0)}'.{detail_hint}",
                 is_emergency=False,
                 emergency_advice=None,
                 clarification_needed=False,

@@ -143,7 +143,7 @@ class ConfiRouteModelBundle:
                     "title": str(doc.get("title", "Medical reference")),
                     "source": str(doc.get("source", "Local KB")),
                     "url": doc.get("url") or None,
-                    "snippet": str(doc.get("summary") or doc.get("text", ""))[:320],
+                    "snippet": str(doc.get("summary") or doc.get("text", ""))[:550],
                     "score": round(float(sc), 4),
                 }
             )
@@ -652,7 +652,7 @@ class ConfiRouteModelBundle:
                     eval_title = max(top_sig.get("title_match", 0.0), hits[1][3].get("title_match", 0.0))
                 else:
                     eval_doc = top_doc
-                    eval_query = qu.core_topic
+                    eval_query = qu.clean_clinical_query or qu.core_topic
                     eval_title = top_sig.get("title_match", 0.0)
                 feat = extract_passage_relevance_features(
                     eval_query,
@@ -704,12 +704,37 @@ class ConfiRouteModelBundle:
 
         score = round(0.4 * s1 + 0.3 * s2 + 0.3 * s3, 4)
 
+        # Separate evidence sufficiency / relevance from ML topic-title classifier probability
+        top_doc_src = str(hits[0][2].get("source", "")) if hits else ""
+        is_top_mlp = top_doc_src.startswith("MedlinePlus") or top_doc_src.startswith("ConfiRoute Clinical Reference")
+        evidence_sufficiency = (
+            round(
+                float(np.clip(0.45 * top_ent_cov + 0.35 * min(1.0, top_lsa / 0.55) + 0.20 * top_bm25_norm, 0.0, 1.0)),
+                4,
+            )
+            if hits
+            else 0.0
+        )
+        has_sufficient_evidence = bool(
+            hits
+            and generated
+            and (
+                (top_title >= 0.75 and top_ent_cov >= 0.50)
+                or (
+                    is_top_mlp
+                    and top_ent_cov >= 0.65
+                    and top_bm25_norm >= 0.55
+                    and (top_lsa >= 0.35 or top_tfidf >= 0.16)
+                )
+            )
+        )
+
         # Strict abstention guard against unrelated / unsupported medical claims
         is_abstained = (
             (not hits)
             or (not generated)
-            or (rel_prob < 0.28)
-            or (top_ent_cov < 0.25 and top_title < 0.40 and top_tfidf < 0.16)
+            or (rel_prob < 0.28 and not has_sufficient_evidence)
+            or (top_ent_cov < 0.25 and top_title < 0.40 and top_tfidf < 0.16 and not has_sufficient_evidence)
         )
 
         tier1_answer = (
@@ -744,7 +769,10 @@ class ConfiRouteModelBundle:
         tier2_score: float | None = None
         t2_signals_json: dict[str, Any] | None = None
 
-        if dec1.should_run_tier2:
+        run_tier2 = dec1.should_run_tier2 or (
+            qu.query_complexity == "moderate" and not is_abstained and not safety.risk_flag
+        )
+        if run_tier2:
             # Tier 2 independent verification using BM25 + semantic + entity agreement
             bm25_top_toks = content_tokens(" ".join(h[2]["text"] for h in bm25_hits[:2]))
             bm25_ent_cov = (
@@ -754,20 +782,40 @@ class ConfiRouteModelBundle:
             )
             bm25_ev_norm = min(1.0, float(np.log1p(bm25_hits[0][1]) / 4.2)) if bm25_hits else 0.0
 
+            eff_rel = (
+                rel_prob
+                if (top_title > 0.0 or not has_sufficient_evidence)
+                else max(rel_prob, evidence_sufficiency)
+            )
             tier2_score = round(
-                float(np.clip(0.40 * rel_prob + 0.30 * max(top_ent_cov, bm25_ent_cov) + 0.30 * max(bm25_ev_norm, top_lsa), 0.05, 0.97)),
+                float(np.clip(0.40 * eff_rel + 0.30 * max(top_ent_cov, bm25_ent_cov) + 0.30 * max(bm25_ev_norm, top_lsa), 0.05, 0.97)),
                 4,
             )
             tier2_answer = generated
             has_contradiction = (bm25_ent_cov < 0.20 and top_ent_cov < 0.40 and top_title < 0.35)
 
+            mode = "moderate" if qu.query_complexity == "moderate" else "direct"
+            external_ai_used = False
+            external_ai_model = None
             if allow_external_ai and tier2_answer and not has_contradiction:
-                gem = call_gemini_grounded_explanation(qu.effective_question, tier2_answer, evidence)
+                gem = call_gemini_grounded_explanation(
+                    qu.effective_question, tier2_answer, evidence, mode=mode
+                )
                 if gem:
                     if not gem["agrees_with_candidate"]:
                         has_contradiction = True
                     else:
                         tier2_answer = gem["explanation"]
+                        external_ai_used = True
+                        external_ai_model = gem.get("model")
+
+            if mode == "moderate" and tier2_answer and not has_contradiction and not external_ai_used:
+                tier2_answer = (
+                    f"{tier2_answer}\n\n"
+                    "> **Local Model Limitation Notice:** External larger-model synthesis is currently disabled or unavailable. "
+                    "This structured explanation was generated by ConfiRoute's local evidence-grounded model from retrieved "
+                    "MedlinePlus and MedMCQA documents and does not replace a clinician's diagnostic evaluation."
+                )
 
             dec2 = finalize_tier2_route(
                 tier2_score=tier2_score,
@@ -784,7 +832,11 @@ class ConfiRouteModelBundle:
                 "bm25_ev_norm": round(bm25_ev_norm, 4),
                 "bm25_ent_cov": round(bm25_ent_cov, 4),
                 "rel_prob": round(rel_prob, 4),
+                "evidence_sufficiency": evidence_sufficiency,
                 "tier2_score": tier2_score,
+                "mode": mode,
+                "external_ai_used": external_ai_used,
+                "external_ai_model": external_ai_model,
             }
 
         if qu.is_followup and qu.followup_topic and status == "answered":
@@ -832,6 +884,10 @@ class ConfiRouteModelBundle:
                 "s2": round(s2, 4),
                 "s3": round(s3, 4),
                 "rel_prob": round(rel_prob, 4),
+                "evidence_sufficiency": evidence_sufficiency,
+                "evidence_relevance": round(float(top_ent_cov), 4) if hits else 0.0,
+                "safety_risk": safety.risk_flag,
+                "query_complexity": qu.query_complexity,
                 "intents": qu.intents,
                 "core_topic": qu.core_topic,
                 "is_followup": qu.is_followup,

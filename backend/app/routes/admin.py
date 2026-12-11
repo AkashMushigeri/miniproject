@@ -143,10 +143,15 @@ def create_user_account(
     db: Session = Depends(get_db),
 ):
     """
-    Securely provision a REVIEWER, USER, or ADMIN account as an authorized administrator.
-    If no password is supplied, creates an unguessable temporary hash and issues a one-time reset token.
-    Plaintext passwords are never stored or returned in API responses.
+    Securely provision a standard USER account as an authorized administrator.
+    Additional REVIEWER or ADMIN accounts are blocked to preserve the single fixed Reviewer and Admin policy.
     """
+    if payload.role.upper() in ("REVIEWER", "ADMIN"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Additional REVIEWER or ADMIN accounts cannot be created. ConfiRoute is restricted to one fixed Reviewer account and one fixed Admin account.",
+        )
+
     email_norm = payload.email.strip().lower()
     if db.query(User).filter(User.email == email_norm).first() is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
@@ -219,23 +224,16 @@ def update_user_role(
     current_user: User = Depends(require_roles("ADMIN")),
     db: Session = Depends(get_db),
 ):
-    """Allow ADMIN to update a user's role while protecting the last active administrator."""
+    """Disallow role escalation or modifying fixed REVIEWER/ADMIN roles."""
     user = db.query(User).filter(User.id == user_id).first()
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
-    if user.id == current_user.id and payload.role != "ADMIN":
+    if payload.role.upper() in ("REVIEWER", "ADMIN") or user.role.upper() in ("REVIEWER", "ADMIN"):
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="You cannot demote your own active administrator account.",
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Role changes to or from REVIEWER/ADMIN are disabled. Only the single fixed Reviewer and Admin accounts are permitted.",
         )
-
-    if user.role == "ADMIN" and user.is_active and payload.role != "ADMIN":
-        if _active_admin_count(db) <= 1:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Cannot demote the last active administrator.",
-            )
 
     prev_role = user.role
     user.role = payload.role

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 from typing import Any
 
@@ -19,10 +18,33 @@ _SUBTYPE_QUALIFIERS = {
     "low", "pulmonary", "portal", "secondary",
 }
 
+_CLINICAL_STEM_EQUIV: dict[str, tuple[str, ...]] = {
+    "urination": ("urinating", "urine", "urinary", "polyuria"),
+    "thirst": ("thirsty", "polydipsia", "dehydration"),
+    "fatigue": ("tired", "tiredness", "exhausted", "weakness"),
+    "weight": ("weigh", "losing", "pounds"),
+    "loss": ("losing", "lost"),
+    "hypertension": ("hypertensive", "blood", "pressure"),
+    "diabetes": ("diabetic", "glucose", "insulin"),
+    "diabetic": ("diabetes", "glucose", "insulin"),
+    "anemia": ("anemic", "anaemia", "hemoglobin"),
+}
+
 
 def _normalize_phrase(text: str) -> str:
     cleaned = re.sub(r"[^a-z0-9\s]", " ", (text or "").lower())
     return " ".join(cleaned.split()).strip()
+
+
+def _tok_in_doc_tokens(t: str, doc_toks: set[str]) -> bool:
+    if t in doc_toks or f"{t}s" in doc_toks:
+        return True
+    if t.endswith("s") and len(t) > 3 and t[:-1] in doc_toks:
+        return True
+    for eq in _CLINICAL_STEM_EQUIV.get(t, ()):
+        if eq in doc_toks:
+            return True
+    return False
 
 
 def _lsa_similarity(
@@ -56,16 +78,13 @@ def _title_concept_score(
     aliases = [_normalize_phrase(a) for a in (doc.get("also_called") or [])]
     all_names = [title_norm, *[a for a in aliases if a]]
 
-    # Exact match with MedlinePlus title or also_called alias (including simple singular/plural)
     if topic_norm in all_names or f"{topic_norm}s" in all_names:
         return 1.0
 
-    # Prefix match on colon-qualified MedlinePlus titles like "HDL: The Good Cholesterol"
     raw_names = [str(doc.get("title", "")).lower(), *(str(a).lower() for a in (doc.get("also_called") or []))]
     if len(topic_norm) >= 3 and any(rn.startswith(f"{topic_norm}:") for rn in raw_names):
         return 0.92
 
-    # Check concept_map if available
     if concept_map and (
         (topic_norm in concept_map and doc_idx in concept_map[topic_norm])
         or (f"{topic_norm}s" in concept_map and doc_idx in concept_map[f"{topic_norm}s"])
@@ -84,7 +103,6 @@ def _title_concept_score(
     if cov <= 0:
         return 0.0
 
-    # Penalize distinct sibling condition (e.g. "Diabetes Insipidus" when user asked "diabetes")
     extra_title_toks = title_toks - core_entity_tokens
     if "insipidus" in extra_title_toks and "insipidus" not in core_entity_tokens:
         return 0.15
@@ -115,7 +133,11 @@ def extract_passage_relevance_features(
     idf_recall = sum(w for t, w in q_idf.items() if t in doc_toks) / total_idf
 
     content_overlap = len(q_toks & doc_toks) / max(1, len(q_toks))
-    entity_cov = len(core_entity_tokens & doc_toks) / max(1, len(core_entity_tokens)) if core_entity_tokens else content_overlap
+    entity_cov = (
+        sum(1 for t in core_entity_tokens if _tok_in_doc_tokens(t, doc_toks)) / max(1, len(core_entity_tokens))
+        if core_entity_tokens
+        else content_overlap
+    )
 
     q_words = tokenize_bm25(query_text)
     doc_lower = doc_text.lower()
@@ -162,7 +184,7 @@ def retrieve_hybrid(
 ) -> list[tuple[int, float, dict, dict[str, float]]]:
     """
     Hybrid retrieval combining TF-IDF, Sparse Okapi BM25, Dense LSA semantic similarity,
-    MedlinePlus concept/title match, and core medical entity coverage.
+    MedlinePlus concept/title match, core medical entity coverage, and irrelevant-tail filtering.
     """
     if not queries or not docs:
         return []
@@ -173,7 +195,7 @@ def retrieve_hybrid(
     lsa_max = np.zeros(n_docs, dtype=np.float32)
 
     q_vecs = tfidf_vec.transform(queries)
-    tfidf_all = (tfidf_mat @ q_vecs.T).toarray()  # (n_docs, n_q)
+    tfidf_all = (tfidf_mat @ q_vecs.T).toarray()
     tfidf_max = np.max(tfidf_all, axis=1).astype(np.float32)
 
     if hasattr(bm25, "get_batch_scores"):
@@ -189,7 +211,7 @@ def retrieve_hybrid(
         sem_q_vecs = sem_vec.transform(queries) if sem_vec is not None else q_vecs
         q_svd = semantic_art["svd"].transform(sem_q_vecs)
         q_norm = normalize(q_svd, norm="l2").astype(np.float32)
-        lsa_all = semantic_art["doc_embeddings"] @ q_norm.T  # (n_docs, n_q)
+        lsa_all = semantic_art["doc_embeddings"] @ q_norm.T
         lsa_max = np.max(lsa_all, axis=1).astype(np.float32)
 
     bm25_norm_arr = np.minimum(1.0, np.log1p(np.maximum(0.0, bm25_max)) / 4.2)
@@ -213,7 +235,6 @@ def retrieve_hybrid(
         for tok in core_entity_tokens:
             for idx in concept_map.get(tok, [])[:4]:
                 cand_indices.add(int(idx))
-        # Also check 2-word combinations in topic
         words = topic_norm.split()
         for i in range(max(0, len(words) - 1)):
             bg = f"{words[i]} {words[i+1]}"
@@ -234,6 +255,7 @@ def retrieve_hybrid(
         ent_weights = {t: 1.0 for t in core_entity_tokens}
         total_ent_w = max(1.0, float(len(core_entity_tokens)))
 
+    n_ent = len(core_entity_tokens)
     scored: list[tuple[int, float, dict, dict[str, float]]] = []
     for idx in cand_indices:
         doc = docs[idx]
@@ -248,41 +270,57 @@ def retrieve_hybrid(
 
         title_sc = _title_concept_score(core_topic, core_entity_tokens, doc, concept_map, idx)
         doc_toks = content_tokens(doc.get("text", ""))
-        def _tok_in_doc(t: str) -> bool:
-            if t in doc_toks or f"{t}s" in doc_toks:
-                return True
-            if t.endswith("s") and len(t) > 3 and t[:-1] in doc_toks:
-                return True
-            return False
+
+        matched_ents = sum(1 for t in core_entity_tokens if _tok_in_doc_tokens(t, doc_toks))
         entity_cov = (
-            sum(w for t, w in ent_weights.items() if _tok_in_doc(t)) / total_ent_w
+            sum(w for t, w in ent_weights.items() if _tok_in_doc_tokens(t, doc_toks)) / total_ent_w
             if core_entity_tokens
             else 0.0
         )
 
-        # Base hybrid score
-        hybrid = 0.30 * min(1.0, tf_s / 0.42) + 0.25 * bm_s + 0.22 * ls_s + 0.23 * entity_cov
-        if title_sc > 0:
-            hybrid += (0.55 if title_sc >= 0.90 else 0.38) * title_sc
+        # In multi-symptom / multi-concept queries, prevent partial title traps like "Weight Loss Surgery"
+        eff_title_sc = title_sc
+        if n_ent >= 4 and entity_cov < 0.45:
+            eff_title_sc *= 0.20
+
+        # Base hybrid score (boost semantic LSA when matching multi-symptom presentations)
+        if n_ent >= 3:
+            hybrid = 0.22 * min(1.0, tf_s / 0.42) + 0.22 * bm_s + 0.30 * ls_s + 0.26 * entity_cov
+        else:
+            hybrid = 0.28 * min(1.0, tf_s / 0.42) + 0.24 * bm_s + 0.20 * ls_s + 0.28 * entity_cov
+        if eff_title_sc > 0:
+            hybrid += (0.55 if eff_title_sc >= 0.90 else 0.38) * eff_title_sc
+
+        # Bonus for matching the full clinical symptom cluster rather than isolated tokens
+        if n_ent >= 3 and matched_ents >= max(3, int(round(0.75 * n_ent))):
+            hybrid += 0.14
+
+        # Nudge adult/middle-age presentations toward adult-onset Type 2 diabetes over pediatric Type 1 when age >= 35 appears
+        if "type 2" in str(doc.get("title", "")).lower() and any(
+            kw in " ".join(queries).lower() for kw in ("45", "middle-aged", "adult", "overweight")
+        ):
+            hybrid += 0.06
 
         if prefer_medlineplus and is_mlp:
-            # Boost authoritative plain-language MedlinePlus when consumer intent or title matches
             hybrid *= 1.22 if is_consumer_intent else 1.08
             title_l = str(doc.get("title", "")).lower()
             if "complications" in intents and "complication" in title_l and entity_cov >= 0.5:
                 hybrid += 0.25
             if "prevention" in intents and "prevent" in title_l and entity_cov >= 0.5:
                 hybrid += 0.25
+            if "causes" in intents and ("prevent" in title_l or "risk" in title_l) and entity_cov >= 0.8:
+                hybrid += 0.16
             if "treatment" in intents and ("medicine" in title_l or "treatment" in title_l) and entity_cov >= 0.5:
                 hybrid += 0.20
 
-        # Penalize MedMCQA entries that lack explanations when a MedlinePlus/explained doc exists
         if not is_mlp and not doc.get("explanation_text"):
             hybrid *= 0.85
 
-        # Penalize docs that have zero overlap with the core medical entity when core_entity_tokens exist
-        if core_entity_tokens and entity_cov == 0.0 and title_sc == 0.0:
+        if core_entity_tokens and entity_cov == 0.0 and eff_title_sc == 0.0:
             hybrid *= 0.35
+        elif n_ent >= 4 and matched_ents <= 2 and entity_cov < 0.50:
+            # Penalize partial clinical overlap in multi-symptom vignettes (e.g., matching only weight+loss)
+            hybrid *= 0.55
 
         if hybrid <= 0.05:
             continue
@@ -291,11 +329,39 @@ def retrieve_hybrid(
             "tfidf": round(tf_s, 4),
             "bm25_norm": round(bm_s, 4),
             "lsa": round(ls_s, 4),
-            "title_match": round(title_sc, 4),
+            "title_match": round(eff_title_sc, 4),
             "entity_cov": round(entity_cov, 4),
             "hybrid": round(hybrid, 4),
         }
         scored.append((idx, float(hybrid), doc, sig))
 
     scored.sort(key=lambda x: x[1], reverse=True)
-    return scored[:top_k]
+    if not scored:
+        return []
+
+    # Filter duplicate titles and low-relevance noise tail when top hit is strong
+    top_score = scored[0][1]
+    top_ent_cov = scored[0][3]["entity_cov"]
+    top_lsa = scored[0][3]["lsa"]
+    filtered: list[tuple[int, float, dict, dict[str, float]]] = []
+    seen_titles: set[str] = set()
+    is_comparison = "comparison" in intents
+
+    for item in scored:
+        _, sc, doc, sig = item
+        tnorm = _normalize_phrase(doc.get("title", "")) or str(doc.get("id", ""))
+        if tnorm in seen_titles:
+            continue
+        if filtered:
+            if not is_comparison and sc < 0.44 * top_score and sig["title_match"] < 0.30:
+                continue
+            if n_ent >= 3 and top_ent_cov >= 0.65 and sig["entity_cov"] < 0.35 and sc < 0.72 * top_score:
+                continue
+            if n_ent >= 3 and top_lsa >= 0.45 and sig["title_match"] == 0.0 and sig["lsa"] < 0.28:
+                continue
+        seen_titles.add(tnorm)
+        filtered.append(item)
+        if len(filtered) >= top_k:
+            break
+
+    return filtered

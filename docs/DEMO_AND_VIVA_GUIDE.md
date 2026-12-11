@@ -24,13 +24,13 @@
    - Show that even though factual retrieval exists, the conservative safety rule forces `route="human"`, `status="pending"`, and hides the raw model draft from the ordinary `USER`.
    - Ask an emergency/self-harm example to show the immediate emergency care banner without waiting for a reviewer.
 7. **Human-in-the-Loop Review Workflow**:
-   - Sign out and sign in as `reviewer@confiroute.org` (`ReviewerPass123!`).
+   - Sign out and sign in on `/reviewer/login` using the configured `REVIEWER_EMAIL` / `REVIEWER_PASSWORD`.
    - Open **Review queue**, inspect the AI draft and retrieved evidence, and demonstrate **Approve**, **Save correction** (note required), or **Reject** (note required; rejected draft never released).
    - Sign back in as the student user and click **Refresh status** to see the resolved answer!
 8. **Side-by-Side Comparison**:
    - Open **Side by side** and compare System A (ungated Tier 1) vs System B (ConfiRoute) on the same question. Note how unsafe drafts are withheld from ordinary users on high-risk inputs.
 9. **Dashboard, Offline Benchmark & CSV Export**:
-   - Open **Dashboard** as `admin@confiroute.org` (`AdminPass123!`).
+   - Sign in on `/admin/login` using the configured `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
    - Show live SQLite traffic metrics separated from the offline held-out benchmark chart (`reports/tables/main_results.csv`), threshold configuration (`PATCH /api/settings`), user role management, and formula-injection-safe CSV export.
 
 ## 2. Viva Questions & Answers

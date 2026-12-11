@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import re
 from typing import Any
 
@@ -20,11 +20,21 @@ MEDICAL_SYNONYMS: dict[str, list[str]] = {
     "low blood sugar": ["hypoglycemia", "low blood glucose"],
     "heart attack": ["myocardial infarction", "coronary heart disease", "chest pain"],
     "myocardial infarction": ["heart attack"],
-    "stroke": ["cerebrovascular accident", "brain attack"],
+    "stroke": ["cerebrovascular", "ischemic stroke", "hemorrhagic stroke"],
     "kidney": ["renal", "nephropathy"],
     "renal": ["kidney"],
     "liver": ["hepatic", "hepatitis"],
     "hepatic": ["liver"],
+    "frequent thirst": ["excessive thirst", "very thirsty", "polydipsia", "diabetes", "blood glucose"],
+    "excessive thirst": ["frequent thirst", "very thirsty", "polydipsia", "diabetes"],
+    "thirst": ["very thirsty", "polydipsia", "diabetes", "blood sugar"],
+    "increased urination": ["frequent urination", "urinating often", "polyuria", "diabetes"],
+    "frequent urination": ["increased urination", "urinating often", "polyuria", "diabetes"],
+    "urination": ["urinating often", "urine", "diabetes", "bladder"],
+    "unexplained weight loss": ["losing weight", "diabetes", "hyperglycemia"],
+    "fatigue": ["feeling tired", "tiredness", "diabetes", "anemia"],
+    "normal blood pressure": ["hypertension", "high blood pressure", "systolic", "diastolic"],
+    "blood pressure range": ["systolic", "diastolic", "hypertension", "high blood pressure"],
     "shortness of breath": ["dyspnea", "breathing problems", "difficulty breathing"],
     "dyspnea": ["shortness of breath", "breathing problems"],
     "fever": ["pyrexia", "high temperature"],
@@ -48,7 +58,6 @@ MEDICAL_SYNONYMS: dict[str, list[str]] = {
     "gerd": ["acid reflux", "heartburn", "gastroesophageal reflux"],
     "acid reflux": ["gerd", "heartburn"],
     "thyroid": ["hypothyroidism", "hyperthyroidism", "thyroid gland"],
-    "stroke": ["cerebrovascular", "ischemic stroke", "hemorrhagic stroke"],
     "vaccination": ["vaccine", "immunization"],
     "vaccine": ["vaccination", "immunization"],
     "medication": ["medicine", "drug", "therapy"],
@@ -82,19 +91,19 @@ MEDICAL_SYNONYMS: dict[str, list[str]] = {
 # Domain-indicative medical vocabulary (covers consumer health + clinical + biomedical terms)
 MEDICAL_VOCAB_RE = re.compile(
     r"\b("
-    r"disease|diseases|illness|disorder|disorders|syndrome|condition|conditions|symptom|symptoms|sign|signs|diagnosis|diagnose|"
+    r"disease|diseases|illness|disorder|disorders|syndrome|condition|conditions|symptom|symptoms|sign|signs|diagnosis|diagnose|diagnostic|"
     r"treatment|treat|treated|untreated|therapy|medication|medicine|medicines|drug|drugs|pill|dose|dosage|"
     r"prevent|prevention|prevented|complication|complications|risk\s+factor|prognosis|screening|test|tests|"
     r"diabetes|insulin|glucose|blood\s+sugar|hypertension|blood\s+pressure|cholesterol|hdl|ldl|asthma|cancer|tumor|"
     r"infection|infections|virus|viral|bacteria|bacterial|fungal|antibiotic|antibiotics|vaccine|vaccination|immunization|"
-    r"fever|cough|pain|ache|headache|migraine|nausea|vomiting|diarrhea|constipation|fatigue|dizziness|"
+    r"fever|cough|pain|ache|headache|migraine|nausea|vomiting|diarrhea|constipation|fatigue|dizziness|thirst|urination|urinating|polydipsia|polyuria|weight\s+loss|"
     r"rash|swelling|inflammation|bleeding|fracture|injury|injuries|wound|allergy|allergic|anaphylaxis|"
     r"heart|cardiac|tachycardia|bradycardia|arrhythmia|lung|pulmonary|liver|hepatic|kidney|kidneys|renal|brain|neuro|nerve|"
     r"stomach|gastric|bowel|blood|anemia|anaemia|thyroid|hormone|pancreas|immune|immunity|autoimmune|pregnancy|gestational|pediatric|"
     r"vitamin|deficiency|scurvy|rickets|obesity|arthritis|osteoporosis|stroke|tia|seizure|epilepsy|"
     r"depression|anxiety|mental\s+health|sleep|sleep\s+apnea|insomnia|dehydration|gerd|acid\s+reflux|"
     r"covid|tuberculosis|malaria|dengue|pneumonia|bronchitis|ulcer|hepatitis|cirrhosis|dialysis|chemotherapy|surgery|surgical|biopsy|"
-    r"paracetamol|acetaminophen|ibuprofen|aspirin|metformin|amoxicillin|omeprazole|statin|statins|antihistamine|"
+    r"paracetamol|acetaminophen|ibuprofen|aspirin|metformin|amoxicillin|omeprazole|statin|statins|antihistamine|warfarin|blood\s+thinner|nsaid|"
     r"dna|rna|gene|genes|genetic|genetics|protein|metabolism|organ|organs|tissue|first\s+aid|burn|burns|sprain|cpr|choking|"
     r"mri|ct\s+scan|x[- ]?ray|ecg|ekg|electrocardiogram|cbc|complete\s+blood\s+count|a1c|hba1c|bmi|"
     r"telemedicine|telehealth|clinic|doctor|physician|healthcare|health\s+care|health|"
@@ -131,7 +140,27 @@ _CONVERSATIONAL_NOISE_WORDS = {
     "role", "benefits", "benefit", "function", "functions", "purpose", "purposes", "used", "use", "using",
     "work", "works", "working", "done", "relate", "relates", "related", "home", "health", "healthcare",
     "it", "its", "this", "that", "these", "those", "such", "same", "above", "previous",
+    "mention", "list", "state", "include", "identify", "discuss", "two", "three", "four", "five",
+    "normal", "range", "values", "value", "reading", "readings", "average", "level", "levels",
+    "condition", "conditions", "biological", "mechanism", "mechanisms", "pathophysiology",
+    "diagnostic", "tests", "test", "considerations", "relevant", "factors", "factor", "risk",
+    "year", "years", "old", "age", "adult", "man", "woman", "male", "female", "patient",
+    "safely", "take", "taking", "dosage", "dose", "frequently", "frequent", "increased", "excessive", "unexplained",
+    "would", "could", "might", "should", "have", "has", "having",
 }
+
+_DEMOGRAPHIC_PREFIX_RE = re.compile(
+    r"^(?:a\s+|an\s+)?\d{1,3}[- ]year[- ]old\s+(?:person|patient|man|woman|male|female|adult|child|boy|girl)\s+"
+    r"(?:has|presents\s+with|experiences|is\s+experiencing|reports|complains\s+of|with)\s+",
+    re.IGNORECASE,
+)
+
+_META_INSTRUCTION_SENTENCE_RE = re.compile(
+    r"^(?:explain|describe|discuss|mention|list|identify|name|state|outline|summarize)\s+"
+    r"(?:the\s+)?(?:disease|possible\s+(?:medical\s+)?condition|biological\s+mechanism|diagnostic\s+tests?|"
+    r"its\s+(?:normal|causes|symptoms|risk\s+factors)|and\s+.+)+$",
+    re.IGNORECASE,
+)
 
 _FOLLOWUP_PRONOUN_RE = re.compile(
     r"\b(it|its|it's|this|that|they|their|them|these|those|such|same|above|previous)\b",
@@ -167,11 +196,14 @@ class QuestionUnderstanding:
     simple_language: bool
     is_ambiguous: bool
     ambiguity_reason: str | None
+    query_complexity: str = "direct"
+    clean_clinical_query: str = ""
 
 
 def _strip_conversational_wrappers(q: str) -> str:
     s = " ".join((q or "").split()).strip()
     s = re.sub(r"[?!.]+$", "", s).strip()
+    s = _DEMOGRAPHIC_PREFIX_RE.sub("", s).strip()
     patterns = [
         r"^(?:can\s+you\s+|could\s+you\s+|please\s+)?(?:explain|describe|tell\s+me\s+about|define|give\s+an\s+overview\s+of)\s+",
         r"^(?:what\s+is\s+the\s+difference\s+between|compare|contrast)\s+",
@@ -210,6 +242,51 @@ def _strip_conversational_wrappers(q: str) -> str:
     ).strip()
     s = re.sub(r"^(?:a|an|the)\s+", "", s, flags=re.IGNORECASE).strip()
     return s
+
+
+def _extract_core_and_clinical_query(effective: str) -> tuple[str, str]:
+    """Separate the primary topic from instructional tail sentences and build a clean retrieval query."""
+    parts = [p.strip() for p in re.split(r"(?<=[?.!])\s+", (effective or "").strip()) if p.strip()]
+    if len(parts) <= 1:
+        cleaned = _strip_conversational_wrappers(effective)
+        return cleaned, cleaned or effective
+
+    first = parts[0]
+    first_stripped = _strip_conversational_wrappers(first)
+    first_tokens = [
+        t for t in tokenize_bm25(first_stripped)
+        if t not in STOPWORDS and t not in _CONVERSATIONAL_NOISE_WORDS and len(t) > 1
+    ]
+
+    non_meta_parts: list[str] = []
+    for idx, part in enumerate(parts):
+        part_no_punct = re.sub(r"[?!.]+$", "", part).strip()
+        if idx > 0 and _META_INSTRUCTION_SENTENCE_RE.match(part_no_punct):
+            continue
+        cleaned_part = _strip_conversational_wrappers(part_no_punct)
+        part_toks = [
+            t for t in tokenize_bm25(cleaned_part)
+            if t not in STOPWORDS and t not in _CONVERSATIONAL_NOISE_WORDS and len(t) > 1
+        ]
+        if idx == 0 or part_toks:
+            non_meta_parts.append(cleaned_part or part_no_punct)
+
+    # Prefer the first sentence as core topic if it ends with '?' or states a clean topic/presentation
+    if first_tokens and (first.endswith("?") or len(parts) > 1):
+        core = first_stripped
+    else:
+        core = _strip_conversational_wrappers(" ".join(non_meta_parts) if non_meta_parts else effective)
+
+    # Remove leading meta instruction words in non-meta tails (e.g. "Explain its normal blood pressure range...")
+    clinical_chunks: list[str] = []
+    for chunk in (non_meta_parts or [core]):
+        c = re.sub(r"\bmention\s+(?:two|three|four|five|\d+)\s+(?:common\s+)?", "", chunk, flags=re.IGNORECASE).strip()
+        c = re.sub(r"^(?:explain|describe|discuss|mention|list)\s+(?:its|the)?\s*", "", c, flags=re.IGNORECASE).strip()
+        if c:
+            clinical_chunks.append(c)
+
+    clean_clinical = " ".join(clinical_chunks).strip() or core or effective
+    return core or effective, clean_clinical
 
 
 def _extract_comparison_entities(q: str) -> tuple[str, str] | None:
@@ -254,9 +331,21 @@ def detect_intents(question: str, nlp_models: dict[str, Any] | None = None) -> t
         and "comparison" not in intents
     ):
         intents.append("definition")
-    if re.search(r"\b(symptom|symptoms|sign|signs|feel\s+like|warning\s+signs|manifestations)\b", ql):
+    if re.search(
+        r"\b(symptom|symptoms|sign|signs|feel\s+like|warning\s+signs|manifestations|"
+        r"thirst|urination|polydipsia|polyuria|fatigue|tiredness|weight\s+loss|"
+        r"shortness\s+of\s+breath|chest\s+pain|nausea|vomiting|dizziness|fever|headache)\b",
+        ql,
+    ):
         intents.append("symptoms")
-    if re.search(r"\b(cause|causes|caused\s+by|reasons?\s+for|why\s+does|etiology|risk\s+factors|trigger|triggers)\b", ql) and not is_which_specific:
+    if (
+        re.search(
+            r"\b(cause|causes|caused\s+by|reasons?\s+for|why\s+does|etiology|risk\s+factors|trigger|triggers|"
+            r"biological\s+mechanism|mechanism|pathophysiology)\b",
+            ql,
+        )
+        and not is_which_specific
+    ):
         intents.append("causes")
     if re.search(r"\b(prevent|prevented|prevention|avoid|reduce\s+(?:the\s+)?risk|lower\s+risk)\b", ql):
         intents.append("prevention")
@@ -266,7 +355,11 @@ def detect_intents(question: str, nlp_models: dict[str, Any] | None = None) -> t
         r"\b(not\s+treated|untreated)\b", ql
     ):
         intents.append("treatment")
-    if re.search(r"\b(diagnos|screening|screen|blood\s+test|tests\s+for|test\s+used\s+for|why\s+is\s+it\s+done|detected|how\s+do\s+doctors\s+test)\b", ql):
+    if re.search(
+        r"\b(diagnos(?:is|tic|tics|ed|e|ing)?|screening|screen|blood\s+test|tests?\s+for|"
+        r"test\s+used\s+for|diagnostic\s+tests?|why\s+is\s+it\s+done|detected|how\s+do\s+doctors\s+test|a1c|hba1c)\b",
+        ql,
+    ):
         intents.append("diagnosis")
 
     if not intents and nlp_models and nlp_models.get("intent_clf") is not None:
@@ -310,18 +403,15 @@ def _extract_topic_from_history(conversation_history: list[dict[str, Any]]) -> s
         prev_q = " ".join(str(turn.get("question") or "").split()).strip()
         if not prev_q:
             continue
-        # If previous turn was itself a follow-up with pronouns, keep walking back first
         comp = _extract_comparison_entities(prev_q)
         if comp:
-            # Prefer common root like "diabetes" if shared, else full pair
             w1 = set(content_tokens(comp[0]))
             w2 = set(content_tokens(comp[1]))
             shared = w1 & w2
             if shared:
                 return " ".join(sorted(shared))
             return f"{comp[0]} and {comp[1]}"
-        stripped = _strip_conversational_wrappers(prev_q)
-        # Filter out generic follow-up words
+        stripped, _ = _extract_core_and_clinical_query(prev_q)
         toks = [t for t in tokenize_bm25(stripped) if t not in STOPWORDS and t not in _CONVERSATIONAL_NOISE_WORDS]
         if toks:
             return " ".join(toks[:5])
@@ -342,6 +432,39 @@ def _has_known_concept_match(text: str, concept_map: dict[str, list[int]] | None
             if len(gram) >= 4 and gram in concept_map:
                 return True
     return False
+
+
+def _detect_query_complexity(
+    effective: str,
+    intents: list[str],
+    is_medical: bool,
+    has_options: bool,
+    has_context: bool,
+) -> str:
+    """Classify open-ended queries as straightforward ('direct') vs multi-concept clinical reasoning ('moderate')."""
+    if has_options or has_context or not is_medical:
+        return "direct"
+    ql = effective.lower()
+    has_vignette = bool(
+        _DEMOGRAPHIC_PREFIX_RE.search(effective)
+        or re.search(r"\b(possible\s+(?:medical\s+)?condition|differential|presenting\s+with|clinical\s+presentation)\b", ql)
+    )
+    has_reasoning = bool(re.search(r"\b(biological\s+mechanism|mechanism|pathophysiology|diagnostic\s+tests?)\b", ql))
+    symptom_hits = len(
+        re.findall(
+            r"\b(thirst|urination|fatigue|weight\s+loss|shortness\s+of\s+breath|chest\s+pain|nausea|vomiting|dizziness|fever|headache|blurred\s+vision)\b",
+            ql,
+        )
+    )
+    if has_vignette:
+        return "moderate"
+    if has_reasoning and len(intents) >= 3:
+        return "moderate"
+    if symptom_hits >= 3 and len(intents) >= 2:
+        return "moderate"
+    if len(intents) >= 4:
+        return "moderate"
+    return "direct"
 
 
 def analyze_question(
@@ -366,7 +489,7 @@ def analyze_question(
     has_elliptical = bool(_ELLIPTICAL_FOLLOWUP_RE.match(orig))
     explicit_med_hit = bool(MEDICAL_VOCAB_RE.search(orig)) or _has_known_concept_match(orig, concept_map)
 
-    stripped_raw = _strip_conversational_wrappers(orig)
+    stripped_raw, _ = _extract_core_and_clinical_query(orig)
     raw_topic_toks = [t for t in tokenize_bm25(stripped_raw) if t not in STOPWORDS and t not in _CONVERSATIONAL_NOISE_WORDS]
 
     if not has_options and not has_context and (has_pronoun_ref or has_elliptical) and not raw_topic_toks:
@@ -390,12 +513,16 @@ def analyze_question(
 
     if followup_topic and not raw_topic_toks:
         core_topic = followup_topic
+        clean_clinical_query = f"{followup_topic} {stripped_raw}".strip()
     elif comp_entities:
         core_topic = f"{comp_entities[0]} {comp_entities[1]}"
+        clean_clinical_query = core_topic
     else:
-        core_topic = _strip_conversational_wrappers(effective)
+        core_topic, clean_clinical_query = _extract_core_and_clinical_query(effective)
         if not core_topic or len(core_topic) < 2:
             core_topic = effective
+        if not clean_clinical_query or len(clean_clinical_query) < 2:
+            clean_clinical_query = core_topic
 
     # Core entity tokens (medical terms excluding filler/intent words)
     entity_source = followup_topic if (followup_topic and not raw_topic_toks) else core_topic
@@ -415,7 +542,6 @@ def analyze_question(
         core_entity_tokens = content_tokens(entity_source)
 
     # 3. Domain detection (Healthcare vs Non-Healthcare)
-    # MCQs & PubMedQA contexts inside ConfiRoute are evaluated in-domain unless clearly non-medical
     vocab_match = bool(MEDICAL_VOCAB_RE.search(effective))
     concept_match = _has_known_concept_match(core_topic, concept_map) or _has_known_concept_match(effective, concept_map)
     non_med_match = bool(NON_MEDICAL_CUES_RE.search(effective))
@@ -444,7 +570,6 @@ def analyze_question(
         domain_score = 0.5
         domain_reason = "Ambiguous follow-up question without a clear prior medical topic."
     else:
-        # Rely on trained domain classifier when neither explicit medical vocab nor explicit non-medical cue triggered
         is_medical = clf_prob >= 0.55
         domain_score = clf_prob
         domain_reason = (
@@ -470,7 +595,6 @@ def analyze_question(
             orig,
             re.IGNORECASE,
         ):
-            # Single-word topics or generic "what causes pain?" need clarification
             if len(orig.split()) <= 2 and primary_intent == "mechanism_factual":
                 is_ambiguous = True
                 ambiguity_reason = (
@@ -484,17 +608,21 @@ def analyze_question(
                     "Please specify the location, duration, or medical condition you are asking about."
                 )
 
-    # 5. Build retrieval queries
+    query_complexity = _detect_query_complexity(effective, intents, is_medical, has_options, has_context)
+
+    # 5. Build retrieval queries (primary clean topic + clean clinical context + expanded terms)
     expanded_core = expand_medical_query(core_topic, concept_map=concept_map, docs=docs)
+    expanded_clinical = expand_medical_query(clean_clinical_query, concept_map=concept_map, docs=docs)
     retrieval_queries: list[str] = []
     if comp_entities:
         retrieval_queries.append(expand_medical_query(comp_entities[0], concept_map=concept_map, docs=docs))
         retrieval_queries.append(expand_medical_query(comp_entities[1], concept_map=concept_map, docs=docs))
     retrieval_queries.append(expanded_core)
-    if effective.lower() != core_topic.lower():
+    if clean_clinical_query.lower() != core_topic.lower():
+        retrieval_queries.append(expanded_clinical)
+    if effective.lower() not in (core_topic.lower(), clean_clinical_query.lower()):
         retrieval_queries.append(expand_medical_query(effective, concept_map=concept_map, docs=docs))
 
-    # Deduplicate while preserving order
     retrieval_queries = list(dict.fromkeys(q for q in retrieval_queries if q.strip()))
 
     return QuestionUnderstanding(
@@ -516,4 +644,6 @@ def analyze_question(
         simple_language=simple_language,
         is_ambiguous=is_ambiguous,
         ambiguity_reason=ambiguity_reason,
+        query_complexity=query_complexity,
+        clean_clinical_query=clean_clinical_query,
     )

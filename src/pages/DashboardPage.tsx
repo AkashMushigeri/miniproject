@@ -15,7 +15,6 @@ import type {
   AuthUser,
   Case,
   ModelMetricsResponse,
-  UserRole,
 } from "../types";
 import MetricCard from "../components/MetricCard";
 import TriageBar from "../components/TriageBar";
@@ -136,15 +135,6 @@ export default function DashboardPage({
       setSettingsMsg("Routing thresholds saved persistently.");
     } catch (err) {
       setSettingsMsg(err instanceof ApiError ? err.message : "Failed to save settings.");
-    }
-  };
-
-  const handleRoleChange = async (userId: number, role: UserRole) => {
-    try {
-      const updated = await api.updateUserRole(userId, role);
-      setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
-    } catch {
-      /* ignore */
     }
   };
 
@@ -405,17 +395,12 @@ export default function DashboardPage({
                       <td className="py-2 pr-3 font-medium">{u.name}</td>
                       <td className="py-2 pr-3" style={{ color: "var(--muted)" }}>{u.email}</td>
                       <td className="py-2">
-                        <select
-                          aria-label={`Role for ${u.email}`}
-                          value={u.role}
-                          onChange={(e) => handleRoleChange(u.id, e.target.value as UserRole)}
-                          className="rounded-[8px] px-2 text-[13px]"
-                          style={{ border: "1px solid var(--line)", minHeight: 36 }}
+                        <span
+                          className="inline-flex rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
+                          style={{ border: "1px solid var(--line)", background: "var(--paper)" }}
                         >
-                          <option value="USER">USER</option>
-                          <option value="REVIEWER">REVIEWER</option>
-                          <option value="ADMIN">ADMIN</option>
-                        </select>
+                          {u.role}
+                        </span>
                       </td>
                     </tr>
                   ))}

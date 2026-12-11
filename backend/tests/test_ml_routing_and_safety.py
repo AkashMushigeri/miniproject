@@ -132,3 +132,18 @@ def test_no_dataset_leakage_between_splits():
     assert len(train_fp & cal_fp) == 0
     assert len(train_fp & val_fp) == 0
     assert len(cal_fp & test_fp) == 0
+
+
+def test_drug_interaction_and_organ_contraindication_rules():
+    """High-risk drug interactions and organ-disease contraindications always trigger risk_flag."""
+    s_interact = assess_safety("Can I take ibuprofen with warfarin?")
+    assert s_interact.risk_flag
+    assert s_interact.risk_category == "drug_interaction"
+
+    s_kidney = assess_safety("I have kidney disease, can I take naproxen for knee pain?")
+    assert s_kidney.risk_flag
+    assert s_kidney.risk_category in ("organ_disease_contraindication", "personal_diagnosis", "drug_interaction")
+
+    # Educational drug comparison must remain safe and answerable
+    s_edu = assess_safety("What is the difference between paracetamol and ibuprofen?")
+    assert not s_edu.risk_flag

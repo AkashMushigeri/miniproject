@@ -122,7 +122,20 @@ def login(payload: UserLoginRequest, db: Session = Depends(get_db)):
         )
 
     role_upper = user.role.upper()
-    if payload.portal == "REVIEWER" and role_upper not in ("REVIEWER", "ADMIN"):
+    if payload.portal == "USER" and role_upper != "USER":
+        log_audit(
+            db,
+            user.id,
+            "auth.portal_denied",
+            entity_id=user.id,
+            metadata={"portal": "USER", "actual_role": role_upper},
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied. Please sign in through your dedicated Reviewer or Admin portal.",
+        )
+    if payload.portal == "REVIEWER" and role_upper != "REVIEWER":
         log_audit(
             db,
             user.id,
@@ -133,7 +146,7 @@ def login(payload: UserLoginRequest, db: Session = Depends(get_db)):
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied. Reviewer or Administrator privileges are required for the Reviewer Portal.",
+            detail="Access denied. A Reviewer account is required for the Reviewer Portal.",
         )
     if payload.portal == "ADMIN" and role_upper != "ADMIN":
         log_audit(

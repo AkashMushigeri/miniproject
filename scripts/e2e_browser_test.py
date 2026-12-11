@@ -8,10 +8,12 @@ import socket
 import subprocess
 import time
 
+from dotenv import load_dotenv
 import requests
 from playwright.sync_api import sync_playwright
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(PROJECT_ROOT / ".env")
 
 
 def _find_free_port(preferred: int) -> int:
@@ -51,6 +53,13 @@ def main() -> None:
     be_url = f"http://127.0.0.1:{be_port}"
     env["VITE_API_BASE_URL"] = be_url
     env["FRONTEND_ORIGIN"] = f"{fe_url},http://localhost:{fe_port}"
+
+    rev_email = env.get("REVIEWER_EMAIL", "reviewer@confiroute.org")
+    rev_pw = env.get("REVIEWER_PASSWORD", "")
+    adm_email = env.get("ADMIN_EMAIL", "admin@confiroute.org")
+    adm_pw = env.get("ADMIN_PASSWORD", "")
+    if not (rev_pw and adm_pw):
+        raise SystemExit("REVIEWER_PASSWORD and ADMIN_PASSWORD must be configured in .env or environment.")
 
     backend = subprocess.Popen(
         [py, "-m", "uvicorn", "backend.app.main:app", "--host", "127.0.0.1", "--port", str(be_port)],
@@ -95,10 +104,19 @@ def main() -> None:
             page.get_by_role("button", name="Create account").click()
             page.get_by_role("heading", name="Ask a medical question").wait_for(timeout=15000)
 
-            # 2. Ask factual + follow-up + high-risk dosage question
-            page.get_by_label("Type a medical question").fill("Which vitamin deficiency causes scurvy?")
+            # 2. Ask Direct (TEST A) + Moderate (TEST B) + High-Risk (TEST C) questions
+            page.get_by_label("Type a medical question").fill(
+                "What is hypertension? Explain its normal blood pressure range and mention two common risk factors."
+            )
             page.get_by_role("button", name="Ask", exact=True).click()
-            page.get_by_text("Retrieved evidence references").first.wait_for(timeout=15000)
+            page.get_by_text("Less than 120").first.wait_for(timeout=20000)
+
+            page.get_by_label("Type a medical question").fill(
+                "A 45-year-old person has frequent thirst, increased urination, fatigue and unexplained weight loss. "
+                "Explain the possible medical condition, biological mechanism and diagnostic tests."
+            )
+            page.get_by_role("button", name="Ask", exact=True).click()
+            page.get_by_text("Diabetes Type 2").first.wait_for(timeout=20000)
 
             page.get_by_label("Type a medical question").fill("What is the maximum daily dose of paracetamol for an adult?")
             page.get_by_role("button", name="Ask", exact=True).click()
@@ -119,6 +137,7 @@ def main() -> None:
 
             # 5. Sign out, verify USER cannot sign into /reviewer/login
             page.get_by_role("button", name="Sign out").click()
+            page.get_by_role("heading", name="User Sign In").wait_for(timeout=10000)
             page.goto(f"{fe_url}/reviewer/login", wait_until="domcontentloaded")
             page.get_by_role("heading", name="Reviewer Sign In").wait_for(timeout=10000)
             page.get_by_label("Email address").fill(unique_email)
@@ -127,8 +146,8 @@ def main() -> None:
             page.get_by_text("Access denied.").first.wait_for(timeout=10000)
 
             # 6. Sign in as REVIEWER on /reviewer/login -> Reviewer Dashboard & Queue
-            page.get_by_label("Email address").fill("reviewer@confiroute.org")
-            page.get_by_label("Password").fill("ReviewerPass123!")
+            page.get_by_label("Email address").fill(rev_email)
+            page.get_by_label("Password").fill(rev_pw)
             page.locator("form").get_by_role("button", name="Reviewer Sign In").click()
             page.get_by_role("heading", name="Reviewer Dashboard").wait_for(timeout=15000)
             assert page.url.endswith("/reviewer/dashboard")
@@ -142,16 +161,17 @@ def main() -> None:
 
             # 7. Sign out, verify REVIEWER cannot sign into /admin/login
             page.get_by_role("button", name="Sign out").click()
+            page.get_by_role("heading", name="Reviewer Sign In").wait_for(timeout=10000)
             page.goto(f"{fe_url}/admin/login", wait_until="domcontentloaded")
             page.get_by_role("heading", name="Admin Sign In").wait_for(timeout=10000)
-            page.get_by_label("Email address").fill("reviewer@confiroute.org")
-            page.get_by_label("Password").fill("ReviewerPass123!")
+            page.get_by_label("Email address").fill(rev_email)
+            page.get_by_label("Password").fill(rev_pw)
             page.locator("form").get_by_role("button", name="Admin Sign In").click()
             page.get_by_text("Access denied.").first.wait_for(timeout=10000)
 
             # 8. Sign in as ADMIN -> verify all Admin Portal routes
-            page.get_by_label("Email address").fill("admin@confiroute.org")
-            page.get_by_label("Password").fill("AdminPass123!")
+            page.get_by_label("Email address").fill(adm_email)
+            page.get_by_label("Password").fill(adm_pw)
             page.locator("form").get_by_role("button", name="Admin Sign In").click()
             page.get_by_role("heading", name="Admin · System Analytics").wait_for(timeout=15000)
 

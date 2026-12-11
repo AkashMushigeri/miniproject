@@ -115,15 +115,15 @@ python -m venv .venv
 npm run dev
 ```
 
-## Local Provisioned Accounts (Academic Testing)
+## Provisioned Privileged Accounts
 
-Public registration on the UI always creates a `USER` account. The local bootstrap script (`scripts/bootstrap_users.py`) provisions:
+Public registration on the UI always creates a `USER` account. The fixed `REVIEWER` and `ADMIN` accounts are provisioned securely and idempotently on startup from environment variables (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, `REVIEWER_EMAIL`, `REVIEWER_PASSWORD` in `.env` or Render Environment Variables):
 
-| Role | Email | Default Password (dev) | Capabilities |
-| --- | --- | --- | --- |
-| `USER` | `student@confiroute.org` (or self-register) | `StudentPass123!` | Ask questions, personal history, side-by-side compare, personal dashboard/export |
-| `REVIEWER` | `reviewer@confiroute.org` | `ReviewerPass123!` | Access review queue, approve/edit/reject held cases with audit notes |
-| `ADMIN` | `admin@confiroute.org` | `AdminPass123!` | Aggregate analytics, manage user roles, update routing thresholds |
+| Role | Portal Route | Capabilities |
+| --- | --- | --- |
+| `USER` | `/login`, `/register` | Ask questions, personal history, conversations, side-by-side compare, personal dashboard/export |
+| `REVIEWER` | `/reviewer/login` | Access reviewer dashboard and review queue; approve, correct, or reject held cases with audit notes |
+| `ADMIN` | `/admin/login` | System analytics, user & query management, reviewer monitoring, settings, audit logs |
 
 ## Documentation
 

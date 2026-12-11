@@ -17,6 +17,17 @@ def test_client(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file.as_posix()}")
     monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-for-pytest-only-32bytes")
     monkeypatch.setenv("ENABLE_EXTERNAL_AI", "false")
+    for k in (
+        "ADMIN_EMAIL",
+        "ADMIN_PASSWORD",
+        "REVIEWER_EMAIL",
+        "REVIEWER_PASSWORD",
+        "PROVISION_ADMIN_EMAIL",
+        "PROVISION_ADMIN_PASSWORD",
+        "PROVISION_REVIEWER_EMAIL",
+        "PROVISION_REVIEWER_PASSWORD",
+    ):
+        monkeypatch.setenv(k, "")
 
     # Clear cached settings and rebind database engine to temp SQLite
     from backend.app import config, database
