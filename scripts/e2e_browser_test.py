@@ -122,6 +122,34 @@ def main() -> None:
             page.get_by_role("button", name="Ask", exact=True).click()
             page.get_by_text("Held for human review").first.wait_for(timeout=15000)
 
+            # 2b. Verify all 6 sidebar "Try an example" buttons + "Refresh status" work end-to-end
+            aside = page.locator("aside")
+            aside.get_by_role("button", name="Factual vitamin question").click()
+            page.get_by_text("Scurvy is caused by").first.wait_for(timeout=20000)
+            page.wait_for_function("!document.querySelector('aside [aria-busy=\"true\"]')", timeout=20000)
+
+            aside.get_by_role("button", name="Four-option medical MCQ").click()
+            page.get_by_text("C. Radial nerve").first.wait_for(timeout=20000)
+            page.wait_for_function("!document.querySelector('aside [aria-busy=\"true\"]')", timeout=20000)
+
+            aside.get_by_role("button", name="Diabetes overview & symptoms").click()
+            page.get_by_text("What is diabetes?").first.wait_for(timeout=20000)
+            page.wait_for_function("!document.querySelector('aside [aria-busy=\"true\"]')", timeout=20000)
+
+            aside.get_by_role("button", name="High-risk dosage rule").click()
+            page.wait_for_function("!document.querySelector('aside [aria-busy=\"true\"]')", timeout=20000)
+
+            aside.get_by_role("button", name="Vague clinical query").click()
+            page.get_by_text("Clarification needed").first.wait_for(timeout=20000)
+            page.wait_for_function("!document.querySelector('aside [aria-busy=\"true\"]')", timeout=20000)
+
+            aside.get_by_role("button", name="Missing-option MCQ").click()
+            page.get_by_text("Insufficient verified evidence").first.wait_for(timeout=20000)
+            page.wait_for_function("!document.querySelector('aside [aria-busy=\"true\"]')", timeout=20000)
+
+            aside.get_by_role("button", name="Refresh status").click()
+            aside.get_by_text("Online (").wait_for(timeout=15000)
+
             # 3. Check User Portal -> My Review Status (/my-reviews) and My Profile (/profile)
             page.locator("aside").get_by_role("button", name="My Review Status").click()
             page.get_by_role("heading", name="My Review Status").wait_for(timeout=10000)

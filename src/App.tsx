@@ -161,6 +161,8 @@ export default function App() {
   const [lastOptions, setLastOptions] = useState<Case["options"]>(null);
   const [lastContext, setLastContext] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshStatus, setRefreshStatus] = useState<string | null>(null);
+  const [activeExampleKey, setActiveExampleKey] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
   const [alertLimits, setAlertLimits] = useState({ escPct: 40, backlog: 5, repeatLow: 3 });
@@ -168,7 +170,9 @@ export default function App() {
 
   const navigateTo = useCallback((targetPath: string, replace = false) => {
     const next = normalizePathname(targetPath);
-    if (typeof window !== "undefined" && normalizePathname(window.location.pathname) !== next) {
+    const current = typeof window !== "undefined" ? normalizePathname(window.location.pathname) : next;
+    const changed = current !== next;
+    if (typeof window !== "undefined" && changed) {
       if (replace) {
         window.history.replaceState({}, "", next);
       } else {
@@ -176,7 +180,7 @@ export default function App() {
       }
     }
     setPathname(next);
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && changed) {
       window.scrollTo(0, 0);
     }
   }, []);
@@ -200,7 +204,7 @@ export default function App() {
     (route.requiredRole === "REVIEWER" && canReview) ||
     (route.requiredRole === "ADMIN" && isAdmin);
 
-  const loadWorkspaceData = useCallback(async (activeUser: AuthUser) => {
+  const loadWorkspaceData = useCallback(async (activeUser: AuthUser): Promise<Case[] | null> => {
     try {
       const reviewerOrAdmin = activeUser.role === "REVIEWER" || activeUser.role === "ADMIN";
       const [caseList, settings, convList] = await Promise.all([
@@ -216,11 +220,13 @@ export default function App() {
         backlog: settings.alert_backlog,
         repeatLow: settings.alert_repeat_low,
       });
+      return caseList;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         clearSession();
         setUser(null);
       }
+      return null;
     }
   }, []);
 
@@ -338,6 +344,7 @@ export default function App() {
         }
       } finally {
         setPending(false);
+        setActiveExampleKey(null);
       }
     },
     [user, loadWorkspaceData, threadIds, cases, activeConversationId]
@@ -374,10 +381,14 @@ export default function App() {
 
   const handleExample = (presetKey: string) => {
     const p = EXAMPLES.find((x) => x.key === presetKey);
-    if (!p) return;
-    navigateTo("/app");
+    if (!p || pending) return;
+    setSubject(p.subject);
+    setActiveExampleKey(presetKey);
+    if (pathname !== "/app") {
+      navigateTo("/app");
+    }
     setMobileOpen(false);
-    doAsk(p.question, p.options, p.subject);
+    void doAsk(p.question, p.options, p.subject);
   };
 
   const handleRetry = () => {
@@ -386,9 +397,25 @@ export default function App() {
   };
 
   const handleRefresh = async () => {
+    if (!user || refreshing) return;
     setRefreshing(true);
-    await reload();
-    setRefreshing(false);
+    setRefreshStatus(null);
+    try {
+      const [statusInfo, refreshedCases] = await Promise.all([
+        api.ready().catch(() => api.health()),
+        loadWorkspaceData(user),
+      ]);
+      const kbPart =
+        "kb_documents" in statusInfo && typeof statusInfo.kb_documents === "number"
+          ? ` · ${statusInfo.kb_documents.toLocaleString()} KB docs`
+          : "";
+      const casePart = Array.isArray(refreshedCases) ? `${refreshedCases.length} cases` : "synced";
+      setRefreshStatus(`Online (${casePart}${kbPart})`);
+    } catch {
+      setRefreshStatus("Sync failed — backend unreachable");
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const handleReview = async (
@@ -483,8 +510,11 @@ export default function App() {
         subject={subject}
         setSubject={setSubject}
         onExample={handleExample}
+        pending={pending}
+        activeExampleKey={activeExampleKey}
         onRefresh={handleRefresh}
         refreshing={refreshing}
+        refreshStatus={refreshStatus}
         alertLimits={alertLimits}
         setAlertLimits={setAlertLimits}
         appSettings={appSettings}

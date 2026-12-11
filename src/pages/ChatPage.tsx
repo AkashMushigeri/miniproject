@@ -40,6 +40,14 @@ export default function ChatPage({
   const [context, setContext] = useState("");
   const [announcement, setAnnouncement] = useState("");
   const prevCount = useRef(thread.length);
+  const bottomAnchorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (pending) {
+      setShowSavedHistory(false);
+      bottomAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+  }, [pending]);
 
   useEffect(() => {
     if (thread.length > prevCount.current) {
@@ -55,6 +63,7 @@ export default function ChatPage({
           `New answer added. Confidence ${latest.score.toFixed(2)}, ${bandText}. ${latest.reason}`
         );
       }
+      bottomAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
     }
     prevCount.current = thread.length;
   }, [thread]);
@@ -258,6 +267,7 @@ export default function ChatPage({
             </button>
           </div>
         )}
+        <div ref={bottomAnchorRef} aria-hidden="true" />
       </div>
 
       <div

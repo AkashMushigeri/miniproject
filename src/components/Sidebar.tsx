@@ -7,6 +7,7 @@ import {
   Inbox,
   KeyRound,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Menu,
   MessageCircle,
@@ -46,8 +47,11 @@ interface SidebarProps {
   subject: string;
   setSubject: (s: string) => void;
   onExample: (presetKey: string) => void;
+  pending?: boolean;
+  activeExampleKey?: string | null;
   onRefresh: () => void;
   refreshing: boolean;
+  refreshStatus?: string | null;
   alertLimits: { escPct: number; backlog: number; repeatLow: number };
   setAlertLimits: (l: { escPct: number; backlog: number; repeatLow: number }) => void;
   appSettings: AppSettings | null;
@@ -69,8 +73,11 @@ export default function Sidebar(props: SidebarProps) {
     subject,
     setSubject,
     onExample,
+    pending = false,
+    activeExampleKey = null,
     onRefresh,
     refreshing,
+    refreshStatus = null,
     alertLimits,
     setAlertLimits,
     mobileOpen,
@@ -241,29 +248,51 @@ export default function Sidebar(props: SidebarProps) {
               Try an example
             </p>
             <div className="flex min-w-0 flex-col gap-1.5" role="group" aria-labelledby="example-heading">
-              {EXAMPLES.map((p) => (
-                <button
-                  key={p.key}
-                  onClick={() => onExample(p.key)}
-                  className="rounded-[9px] px-3 text-left text-[13px] transition-colors hover:underline"
-                  style={{ background: "#16394F", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 40 }}
-                >
-                  {p.label}
-                </button>
-              ))}
+              {EXAMPLES.map((p) => {
+                const isRunning = Boolean(pending && activeExampleKey === p.key);
+                return (
+                  <button
+                    key={p.key}
+                    type="button"
+                    disabled={pending}
+                    onClick={() => onExample(p.key)}
+                    aria-busy={isRunning}
+                    className="flex items-center justify-between gap-2 rounded-[9px] px-3 py-2 text-left text-[13px] transition-colors hover:bg-[#1D4661] disabled:cursor-not-allowed disabled:opacity-60"
+                    style={{
+                      background: isRunning ? "#1D4661" : "#16394F",
+                      color: "#EAF2F6",
+                      border: isRunning ? "1px solid var(--teal)" : "1px solid #2A4E66",
+                      minHeight: 40,
+                    }}
+                  >
+                    <span className="min-w-0 leading-snug">{p.label}</span>
+                    {isRunning && <Loader2 size={14} className="shrink-0 animate-spin" aria-hidden="true" />}
+                  </button>
+                );
+              })}
             </div>
           </div>
           <div className="min-w-0">
             <button
+              type="button"
               onClick={onRefresh}
               disabled={refreshing}
               aria-live="polite"
-              className="inline-flex w-full items-center justify-center gap-2 rounded-[10px] px-3 text-[13px] font-semibold disabled:opacity-60"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-[10px] px-3 text-[13px] font-semibold transition-opacity hover:opacity-95 disabled:opacity-60"
               style={{ background: "#EAF2F6", color: "var(--ink)", minHeight: 42 }}
             >
               <RefreshCw size={15} aria-hidden="true" focusable="false" className={refreshing ? "animate-spin" : ""} />
               {refreshing ? "Syncing…" : "Refresh status"}
             </button>
+            {refreshStatus && (
+              <p
+                className="mt-1.5 text-center text-[11px]"
+                style={{ color: refreshStatus.toLowerCase().includes("failed") ? "#FCA5A5" : "#9FB8C8" }}
+                aria-live="polite"
+              >
+                {refreshStatus}
+              </p>
+            )}
           </div>
         </>
       )}
