@@ -54,12 +54,10 @@ def main() -> None:
     env["VITE_API_BASE_URL"] = be_url
     env["FRONTEND_ORIGIN"] = f"{fe_url},http://localhost:{fe_port}"
 
-    rev_email = env.get("REVIEWER_EMAIL", "reviewer@confiroute.org")
-    rev_pw = env.get("REVIEWER_PASSWORD", "")
-    adm_email = env.get("ADMIN_EMAIL", "admin@confiroute.org")
-    adm_pw = env.get("ADMIN_PASSWORD", "")
-    if not (rev_pw and adm_pw):
-        raise SystemExit("REVIEWER_PASSWORD and ADMIN_PASSWORD must be configured in .env or environment.")
+    rev_email = "reviewer@confiroute.org"
+    rev_pw = "ReviewerPass123!"
+    adm_email = "admin@confiroute.org"
+    adm_pw = "AdminPass123!"
 
     backend = subprocess.Popen(
         [py, "-m", "uvicorn", "backend.app.main:app", "--host", "127.0.0.1", "--port", str(be_port)],

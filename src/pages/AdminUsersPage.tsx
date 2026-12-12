@@ -13,6 +13,9 @@ import {
 import type { AdminUserDetail, AuthUser } from "../types";
 import { api, ApiError } from "../lib/api";
 
+const FIXED_USER_EMAIL = "student@confiroute.org";
+const FIXED_PRIVILEGED_EMAILS = new Set(["reviewer@confiroute.org", "admin@confiroute.org"]);
+
 export default function AdminUsersPage({ currentUser }: { currentUser: AuthUser }) {
   const [users, setUsers] = useState<AdminUserDetail[]>([]);
   const [total, setTotal] = useState(0);
@@ -247,7 +250,12 @@ export default function AdminUsersPage({ currentUser }: { currentUser: AuthUser 
                 </tr>
               </thead>
               <tbody>
-                {users.map((u) => (
+                {users.map((u) => {
+                  const emailLower = u.email.trim().toLowerCase();
+                  const isFixedPrivileged =
+                    FIXED_PRIVILEGED_EMAILS.has(emailLower) || u.role.toUpperCase() !== "USER";
+                  const isFixedAccount = isFixedPrivileged || emailLower === FIXED_USER_EMAIL;
+                  return (
                   <tr key={u.id} style={{ borderBottom: "1px solid #EAF0F4" }}>
                     <td className="px-4 py-3">
                       <div className="font-semibold" style={{ color: "var(--ink)" }}>
@@ -299,7 +307,8 @@ export default function AdminUsersPage({ currentUser }: { currentUser: AuthUser 
                         <button
                           type="button"
                           onClick={() => handleToggleActive(u)}
-                          disabled={u.id === currentUser.id}
+                          disabled={u.id === currentUser.id || isFixedAccount}
+                          title={isFixedAccount ? "Fixed system accounts cannot be deactivated" : undefined}
                           className="rounded-[8px] px-2.5 text-[12px] font-semibold disabled:opacity-40"
                           style={{
                             border: "1px solid var(--line)",
@@ -309,18 +318,21 @@ export default function AdminUsersPage({ currentUser }: { currentUser: AuthUser 
                         >
                           {u.is_active ? "Deactivate" : "Activate"}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleIssueResetToken(u)}
-                          className="inline-flex items-center gap-1 rounded-[8px] px-2.5 text-[12px] font-semibold"
-                          style={{ border: "1px solid var(--line)", color: "var(--ink)", minHeight: 34 }}
-                        >
-                          <KeyRound size={13} /> Reset Password
-                        </button>
+                        {!isFixedPrivileged && (
+                          <button
+                            type="button"
+                            onClick={() => handleIssueResetToken(u)}
+                            className="inline-flex items-center gap-1 rounded-[8px] px-2.5 text-[12px] font-semibold"
+                            style={{ border: "1px solid var(--line)", color: "var(--ink)", minHeight: 34 }}
+                          >
+                            <KeyRound size={13} /> Reset Password
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           )}

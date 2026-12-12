@@ -56,7 +56,10 @@ def test_unauthorized_and_rbac_and_cross_user_privacy(test_client):
 
     u1 = _register_and_token(client, "User One", "u1@example.com").json()["access_token"]
     u2 = _register_and_token(client, "User Two", "u2@example.com").json()["access_token"]
-    rev = client.post("/api/auth/login", json={"email": "rev@example.com", "password": "RevPass123!"}).json()["access_token"]
+    rev = client.post(
+        "/api/auth/login",
+        json={"email": "reviewer@confiroute.org", "password": "ReviewerPass123!"},
+    ).json()["access_token"]
 
     # Standard USER cannot access review queue or admin settings
     assert client.get("/api/review/queue", headers={"Authorization": f"Bearer {u1}"}).status_code == 403

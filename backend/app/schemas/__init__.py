@@ -57,7 +57,7 @@ class UserStatusUpdateRequest(BaseModel):
 class AdminCreateUserRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
     email: EmailStr
-    role: Literal["USER", "REVIEWER", "ADMIN"] = "REVIEWER"
+    role: Literal["USER", "REVIEWER", "ADMIN"] = "USER"
     password: str | None = Field(default=None, min_length=10, max_length=128)
 
 

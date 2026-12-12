@@ -10,11 +10,11 @@ def test_end_to_end_ask_review_compare_dashboard_and_csv(test_client):
     ).json()["access_token"]
     rev_tok = client.post(
         "/api/auth/login",
-        json={"email": "rev@example.com", "password": "RevPass123!"},
+        json={"email": "reviewer@confiroute.org", "password": "ReviewerPass123!"},
     ).json()["access_token"]
     adm_tok = client.post(
         "/api/auth/login",
-        json={"email": "admin@example.com", "password": "AdmPass123!"},
+        json={"email": "admin@confiroute.org", "password": "AdminPass123!"},
     ).json()["access_token"]
 
     u_hdr = {"Authorization": f"Bearer {u_tok}"}

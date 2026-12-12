@@ -4,9 +4,17 @@ from datetime import datetime, timezone
 import hashlib
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.app.config import get_settings
+from backend.app.config import (
+    FIXED_ADMIN_EMAIL,
+    FIXED_PRIVILEGED_EMAILS,
+    FIXED_REVIEWER_EMAIL,
+    FIXED_USER_EMAIL,
+    get_settings,
+)
 from backend.app.database import get_db
 from backend.app.models.user import PasswordResetToken, RevokedToken, User
 from backend.app.schemas import (
@@ -59,9 +67,22 @@ def hash_reset_token(raw_token: str) -> str:
 )
 def register(payload: UserRegisterRequest, db: Session = Depends(get_db)):
     """Public registration always creates a standard USER account."""
+    name_clean = " ".join(payload.name.split())
+    if len(name_clean) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Full name must contain at least 2 characters.",
+        )
+
     email_norm = payload.email.strip().lower()
-    existing = db.query(User).filter(User.email == email_norm).first()
-    if existing is not None:
+    if email_norm in FIXED_PRIVILEGED_EMAILS:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists.",
+        )
+
+    existing = db.query(User).filter(func.lower(User.email) == email_norm).first()
+    if existing is not None or email_norm == FIXED_USER_EMAIL:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="An account with this email already exists.",
@@ -73,7 +94,7 @@ def register(payload: UserRegisterRequest, db: Session = Depends(get_db)):
 
     now = datetime.now(timezone.utc)
     user = User(
-        name=payload.name.strip(),
+        name=name_clean,
         email=email_norm,
         password_hash=hash_password(payload.password),
         role="USER",  # Always force USER for public registration
@@ -83,9 +104,16 @@ def register(payload: UserRegisterRequest, db: Session = Depends(get_db)):
         created_at=now,
     )
     db.add(user)
-    db.flush()
-    log_audit(db, user.id, "auth.register", entity_id=user.id, metadata={"role": "USER"})
-    db.commit()
+    try:
+        db.flush()
+        log_audit(db, user.id, "auth.register", entity_id=user.id, metadata={"role": "USER"})
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists.",
+        ) from exc
     db.refresh(user)
 
     token, _, _ = create_access_token(user)
@@ -105,7 +133,7 @@ def register(payload: UserRegisterRequest, db: Session = Depends(get_db)):
 def login(payload: UserLoginRequest, db: Session = Depends(get_db)):
     """Authenticate an existing user, verify portal role authorization, and issue an expiring JWT."""
     email_norm = payload.email.strip().lower()
-    user = db.query(User).filter(User.email == email_norm).first()
+    user = db.query(User).filter(func.lower(User.email) == email_norm).first()
     if user is None or not verify_password(payload.password, user.password_hash):
         log_audit(db, user.id if user else None, "auth.login_failed", metadata={"email": email_norm})
         db.commit()
@@ -122,20 +150,23 @@ def login(payload: UserLoginRequest, db: Session = Depends(get_db)):
         )
 
     role_upper = user.role.upper()
-    if payload.portal == "USER" and role_upper != "USER":
+    if (role_upper == "ADMIN" and email_norm != FIXED_ADMIN_EMAIL) or (
+        role_upper == "REVIEWER" and email_norm != FIXED_REVIEWER_EMAIL
+    ):
         log_audit(
             db,
             user.id,
-            "auth.portal_denied",
+            "auth.nonfixed_privileged_login_blocked",
             entity_id=user.id,
-            metadata={"portal": "USER", "actual_role": role_upper},
+            metadata={"email": email_norm, "role": role_upper},
         )
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied. Please sign in through your dedicated Reviewer or Admin portal.",
+            detail="Privileged portal access is restricted to fixed system accounts.",
         )
-    if payload.portal == "REVIEWER" and role_upper != "REVIEWER":
+
+    if payload.portal == "REVIEWER" and role_upper not in ("REVIEWER", "ADMIN"):
         log_audit(
             db,
             user.id,
@@ -146,7 +177,7 @@ def login(payload: UserLoginRequest, db: Session = Depends(get_db)):
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied. A Reviewer account is required for the Reviewer Portal.",
+            detail="Access denied. Reviewer or Administrator privileges are required for the Reviewer Portal.",
         )
     if payload.portal == "ADMIN" and role_upper != "ADMIN":
         log_audit(
@@ -218,7 +249,15 @@ def change_password(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Allow an authenticated user to change their own password."""
+    """Allow an authenticated USER to change their own password; fixed REVIEWER/ADMIN credentials cannot change."""
+    if (
+        current_user.email.strip().lower() in FIXED_PRIVILEGED_EMAILS
+        or current_user.role.strip().upper() in ("REVIEWER", "ADMIN")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Fixed reviewer and admin credentials cannot be changed.",
+        )
     if not verify_password(payload.current_password, current_user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -277,6 +316,14 @@ def confirm_password_reset(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Target account is unavailable or inactive.",
+        )
+    if (
+        user.email.strip().lower() in FIXED_PRIVILEGED_EMAILS
+        or user.role.strip().upper() in ("REVIEWER", "ADMIN")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Fixed reviewer and admin credentials cannot be changed.",
         )
 
     user.password_hash = hash_password(payload.new_password)

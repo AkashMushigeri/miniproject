@@ -30,15 +30,17 @@ export default function ProfilePage({
             View your account details, portal role permissions, and personal medical QA activity.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onOpenChangePassword}
-          className="inline-flex items-center gap-2 rounded-[10px] px-4 text-[14px] font-semibold"
-          style={{ background: "var(--teal)", color: "#fff", minHeight: 44 }}
-        >
-          <KeyRound size={15} aria-hidden="true" />
-          Change password
-        </button>
+        {user.role.toUpperCase() === "USER" && (
+          <button
+            type="button"
+            onClick={onOpenChangePassword}
+            className="inline-flex items-center gap-2 rounded-[10px] px-4 text-[14px] font-semibold"
+            style={{ background: "var(--teal)", color: "#fff", minHeight: 44 }}
+          >
+            <KeyRound size={15} aria-hidden="true" />
+            Change password
+          </button>
+        )}
       </div>
 
       <div className="mt-[26px] flex flex-col gap-6">

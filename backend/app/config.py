@@ -6,6 +6,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
+FIXED_USER_EMAIL = "student@confiroute.org"
+FIXED_REVIEWER_EMAIL = "reviewer@confiroute.org"
+FIXED_ADMIN_EMAIL = "admin@confiroute.org"
+FIXED_PRIVILEGED_EMAILS = frozenset({FIXED_REVIEWER_EMAIL, FIXED_ADMIN_EMAIL})
+FIXED_SYSTEM_EMAILS = frozenset({FIXED_USER_EMAIL, FIXED_REVIEWER_EMAIL, FIXED_ADMIN_EMAIL})
+
 
 class Settings(BaseSettings):
     """Server-side application settings for ConfiRoute."""

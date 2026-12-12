@@ -9,9 +9,14 @@ import math
 import secrets
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from backend.app.config import get_settings
+from backend.app.config import (
+    FIXED_PRIVILEGED_EMAILS,
+    FIXED_SYSTEM_EMAILS,
+    get_settings,
+)
 from backend.app.database import SCHEMA_VERSION, engine, get_db
 from backend.app.models.audit import AuditLog, Setting
 from backend.app.models.case import Case, ModelPrediction, Review, ReviewAssignment
@@ -143,17 +148,35 @@ def create_user_account(
     db: Session = Depends(get_db),
 ):
     """
-    Securely provision a standard USER account as an authorized administrator.
-    Additional REVIEWER or ADMIN accounts are blocked to preserve the single fixed Reviewer and Admin policy.
+    Create a standard USER account as an authorized administrator.
+    Additional REVIEWER or ADMIN accounts are strictly prohibited by policy.
     """
-    if payload.role.upper() in ("REVIEWER", "ADMIN"):
+    requested_role = payload.role.strip().upper()
+    email_norm = payload.email.strip().lower()
+    if requested_role != "USER":
+        log_audit(
+            db,
+            current_user.id,
+            "admin.create_privileged_user_blocked",
+            metadata={"email": email_norm, "requested_role": requested_role},
+        )
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Additional REVIEWER or ADMIN accounts cannot be created. ConfiRoute is restricted to one fixed Reviewer account and one fixed Admin account.",
+            detail="Additional REVIEWER or ADMIN accounts cannot be created. Reviewer and Admin accounts are fixed.",
         )
 
-    email_norm = payload.email.strip().lower()
-    if db.query(User).filter(User.email == email_norm).first() is not None:
+    name_clean = " ".join(payload.name.split())
+    if len(name_clean) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Full name must contain at least 2 characters.",
+        )
+
+    if (
+        email_norm in FIXED_SYSTEM_EMAILS
+        or db.query(User).filter(func.lower(User.email) == email_norm).first() is not None
+    ):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
 
     now = datetime.now(timezone.utc)
@@ -166,47 +189,54 @@ def create_user_account(
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=err)
         pw_hash = hash_password(payload.password)
         must_change = True
-        msg = f"{payload.role} account created. User will be prompted to update their initial password after sign-in."
+        msg = "USER account created. User will be prompted to update their initial password after sign-in."
     else:
         # Never return plaintext random password; issue a secure single-use onboarding reset token
         pw_hash = hash_password(secrets.token_urlsafe(32))
         must_change = True
         raw_reset_token = secrets.token_urlsafe(32)
         reset_expires_at = now + timedelta(hours=24)
-        msg = f"{payload.role} account created. Share the one-time password setup token securely with the user (valid for 24 hours)."
+        msg = "USER account created. Share the one-time password setup token securely with the user (valid for 24 hours)."
 
     user = User(
-        name=payload.name.strip(),
+        name=name_clean,
         email=email_norm,
         password_hash=pw_hash,
-        role=payload.role,
+        role="USER",
         is_active=True,
         must_change_password=must_change,
         created_at=now,
         updated_at=now,
     )
     db.add(user)
-    db.flush()
+    try:
+        db.flush()
 
-    if raw_reset_token and reset_expires_at:
-        db.add(
-            PasswordResetToken(
-                user_id=user.id,
-                token_hash=hash_reset_token(raw_reset_token),
-                expires_at=reset_expires_at,
-                created_at=now,
-                created_by_id=current_user.id,
+        if raw_reset_token and reset_expires_at:
+            db.add(
+                PasswordResetToken(
+                    user_id=user.id,
+                    token_hash=hash_reset_token(raw_reset_token),
+                    expires_at=reset_expires_at,
+                    created_at=now,
+                    created_by_id=current_user.id,
+                )
             )
-        )
 
-    log_audit(
-        db,
-        current_user.id,
-        "admin.create_user",
-        entity_id=user.id,
-        metadata={"email": email_norm, "role": payload.role, "via_reset_token": raw_reset_token is not None},
-    )
-    db.commit()
+        log_audit(
+            db,
+            current_user.id,
+            "admin.create_user",
+            entity_id=user.id,
+            metadata={"email": email_norm, "role": "USER", "via_reset_token": raw_reset_token is not None},
+        )
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists.",
+        ) from exc
     db.refresh(user)
 
     return AdminCreateUserResponse(
@@ -224,30 +254,29 @@ def update_user_role(
     current_user: User = Depends(require_roles("ADMIN")),
     db: Session = Depends(get_db),
 ):
-    """Disallow role escalation or modifying fixed REVIEWER/ADMIN roles."""
+    """Reject role modifications; REVIEWER and ADMIN accounts are fixed and registered users remain USER."""
     user = db.query(User).filter(User.id == user_id).first()
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
-    if payload.role.upper() in ("REVIEWER", "ADMIN") or user.role.upper() in ("REVIEWER", "ADMIN"):
+    if user.id == current_user.id and payload.role != "ADMIN":
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Role changes to or from REVIEWER/ADMIN are disabled. Only the single fixed Reviewer and Admin accounts are permitted.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot demote your own active administrator account.",
         )
 
-    prev_role = user.role
-    user.role = payload.role
-    user.updated_at = datetime.now(timezone.utc)
     log_audit(
         db,
         current_user.id,
-        "admin.update_role",
+        "admin.role_change_blocked",
         entity_id=user.id,
-        metadata={"previous_role": prev_role, "role": payload.role},
+        metadata={"current_role": user.role, "requested_role": payload.role, "target_email": user.email},
     )
     db.commit()
-    db.refresh(user)
-    return to_user_response(user)
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Role modification is disabled. Reviewer and Admin accounts are fixed, and all registered users remain USER.",
+    )
 
 
 @router.patch("/users/{user_id}/status", response_model=UserResponse)
@@ -257,7 +286,7 @@ def update_user_status(
     current_user: User = Depends(require_roles("ADMIN")),
     db: Session = Depends(get_db),
 ):
-    """Activate or deactivate an account while preventing self-lockout and last-admin removal."""
+    """Activate or deactivate a standard user account while protecting fixed system accounts."""
     user = db.query(User).filter(User.id == user_id).first()
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
@@ -272,6 +301,14 @@ def update_user_status(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Cannot deactivate the last active administrator.",
+            )
+        if (
+            user.email.strip().lower() in FIXED_SYSTEM_EMAILS
+            or user.role.strip().upper() in ("REVIEWER", "ADMIN")
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Fixed system accounts cannot be deactivated.",
             )
 
     user.is_active = payload.is_active
@@ -303,6 +340,14 @@ def admin_reset_user_password(
     user = db.query(User).filter(User.id == user_id).first()
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+    if (
+        user.email.strip().lower() in FIXED_PRIVILEGED_EMAILS
+        or user.role.strip().upper() in ("REVIEWER", "ADMIN")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Fixed reviewer and admin credentials cannot be changed.",
+        )
 
     now = datetime.now(timezone.utc)
     if payload.new_password:

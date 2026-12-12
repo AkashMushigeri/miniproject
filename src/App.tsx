@@ -616,8 +616,8 @@ export default function App() {
       </main>
 
       <ChangePasswordModal
-        open={changePwOpen || Boolean(user.must_change_password)}
-        forced={Boolean(user.must_change_password)}
+        open={(changePwOpen || Boolean(user.must_change_password)) && userRole === "USER"}
+        forced={Boolean(user.must_change_password) && userRole === "USER"}
         onClose={() => setChangePwOpen(false)}
         onSuccess={async () => {
           setChangePwOpen(false);

@@ -21,6 +21,12 @@ def _login(client, email: str, password: str, portal: str | None = None):
 def test_portal_login_rbac_jwt_expiry_and_revocation(test_client):
     client, database = test_client
 
+    # Predefined student login works with exact fixed credentials
+    stu_login = _login(client, "student@confiroute.org", "StudentPass123!", portal="USER")
+    assert stu_login.status_code == 200
+    assert stu_login.json()["user"]["role"] == "USER"
+    stu_tok = stu_login.json()["access_token"]
+
     # Register public user (must force USER even if role is supplied)
     reg = client.post(
         "/api/auth/register",
@@ -30,23 +36,58 @@ def test_portal_login_rbac_jwt_expiry_and_revocation(test_client):
     assert reg.json()["user"]["role"] == "USER"
     user_tok = reg.json()["access_token"]
 
-    # Strict portal-verified logins (each role may only enter its dedicated portal)
+    # Second public registration with different email succeeds with USER role
+    reg2 = client.post(
+        "/api/auth/register",
+        json={"name": "Second Student", "email": "pstudent2@example.com", "password": "UserPass123!", "role": "REVIEWER"},
+    )
+    assert reg2.status_code == 201
+    assert reg2.json()["user"]["role"] == "USER"
+
+    # Duplicate email registration is rejected (case-insensitive)
+    dup = client.post(
+        "/api/auth/register",
+        json={"name": "Dup", "email": "PSTUDENT@example.com", "password": "UserPass123!"},
+    )
+    assert dup.status_code == 409
+    assert client.post(
+        "/api/auth/register",
+        json={"name": "Fake Admin", "email": "admin@confiroute.org", "password": "UserPass123!"},
+    ).status_code == 409
+    assert client.post(
+        "/api/auth/register",
+        json={"name": "Fake Rev", "email": "reviewer@confiroute.org", "password": "UserPass123!"},
+    ).status_code == 409
+
+    # Portal-verified logins for predefined student, registered user, fixed reviewer, fixed admin
+    assert _login(client, "student@confiroute.org", "StudentPass123!", portal="REVIEWER").status_code == 403
+    assert _login(client, "student@confiroute.org", "StudentPass123!", portal="ADMIN").status_code == 403
     assert _login(client, "pstudent@example.com", "UserPass123!", portal="USER").status_code == 200
     assert _login(client, "pstudent@example.com", "UserPass123!", portal="REVIEWER").status_code == 403
     assert _login(client, "pstudent@example.com", "UserPass123!", portal="ADMIN").status_code == 403
 
-    assert _login(client, "rev@example.com", "RevPass123!", portal="USER").status_code == 403
-    assert _login(client, "rev@example.com", "RevPass123!", portal="REVIEWER").status_code == 200
-    assert _login(client, "rev@example.com", "RevPass123!", portal="ADMIN").status_code == 403
-    rev_tok = _login(client, "rev@example.com", "RevPass123!", portal="REVIEWER").json()["access_token"]
+    rev_login = _login(client, "reviewer@confiroute.org", "ReviewerPass123!", portal="REVIEWER")
+    assert rev_login.status_code == 200
+    assert rev_login.json()["user"]["role"] == "REVIEWER"
+    assert _login(client, "reviewer@confiroute.org", "ReviewerPass123!", portal="ADMIN").status_code == 403
+    rev_tok = rev_login.json()["access_token"]
 
-    assert _login(client, "admin@example.com", "AdmPass123!", portal="USER").status_code == 403
-    assert _login(client, "admin@example.com", "AdmPass123!", portal="REVIEWER").status_code == 403
-    assert _login(client, "admin@example.com", "AdmPass123!", portal="ADMIN").status_code == 200
-    adm_tok = _login(client, "admin@example.com", "AdmPass123!", portal="ADMIN").json()["access_token"]
+    adm_login = _login(client, "admin@confiroute.org", "AdminPass123!", portal="ADMIN")
+    assert adm_login.status_code == 200
+    assert adm_login.json()["user"]["role"] == "ADMIN"
+    adm_tok = adm_login.json()["access_token"]
+
+    # Registered user and predefined student can access normal student chatbot portal
+    for tok in (stu_tok, user_tok):
+        ask_resp = client.post(
+            "/api/ask",
+            json={"question": "Which vitamin deficiency causes scurvy?", "subject": "General"},
+            headers={"Authorization": f"Bearer {tok}"},
+        )
+        assert ask_resp.status_code == 200
 
     # Incorrect credentials
-    assert _login(client, "admin@example.com", "WrongPassword!").status_code == 401
+    assert _login(client, "admin@confiroute.org", "WrongPassword!").status_code == 401
 
     # Invalid JWT
     assert client.get("/api/auth/me", headers={"Authorization": "Bearer not-a-valid-jwt"}).status_code == 401
@@ -67,23 +108,40 @@ def test_portal_login_rbac_jwt_expiry_and_revocation(test_client):
     assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {expired_tok}"}).status_code == 401
 
     # Unauthorized endpoint access matrix
-    # USER attempting reviewer or admin endpoints
-    assert client.get("/api/review/stats", headers={"Authorization": f"Bearer {user_tok}"}).status_code == 403
-    assert client.get("/api/review/cases", headers={"Authorization": f"Bearer {user_tok}"}).status_code == 403
-    assert client.get("/api/admin/analytics", headers={"Authorization": f"Bearer {user_tok}"}).status_code == 403
-    assert client.post(
-        "/api/admin/users",
-        json={"name": "Fake", "email": "fake@example.com", "role": "ADMIN"},
-        headers={"Authorization": f"Bearer {user_tok}"},
-    ).status_code == 403
+    # USER (both predefined student & registered user) attempting reviewer or admin endpoints
+    for tok in (stu_tok, user_tok):
+        assert client.get("/api/review/stats", headers={"Authorization": f"Bearer {tok}"}).status_code == 403
+        assert client.get("/api/review/cases", headers={"Authorization": f"Bearer {tok}"}).status_code == 403
+        assert client.get("/api/admin/analytics", headers={"Authorization": f"Bearer {tok}"}).status_code == 403
+        assert client.get("/api/admin/users", headers={"Authorization": f"Bearer {tok}"}).status_code == 403
+        assert client.patch("/api/settings", json={"high_confidence_threshold": 0.85}, headers={"Authorization": f"Bearer {tok}"}).status_code == 403
+        assert client.post(
+            "/api/admin/users",
+            json={"name": "Fake", "email": "fake@example.com", "role": "ADMIN"},
+            headers={"Authorization": f"Bearer {tok}"},
+        ).status_code == 403
 
     # REVIEWER attempting admin endpoints or unauthorized role modification
     assert client.get("/api/admin/analytics", headers={"Authorization": f"Bearer {rev_tok}"}).status_code == 403
     assert client.get("/api/admin/audit-logs", headers={"Authorization": f"Bearer {rev_tok}"}).status_code == 403
+    assert client.get("/api/admin/users", headers={"Authorization": f"Bearer {rev_tok}"}).status_code == 403
+    assert client.patch("/api/settings", json={"high_confidence_threshold": 0.85}, headers={"Authorization": f"Bearer {rev_tok}"}).status_code == 403
     assert client.patch(
         "/api/admin/users/1/role",
         json={"role": "ADMIN"},
         headers={"Authorization": f"Bearer {rev_tok}"},
+    ).status_code == 403
+
+    # Fixed reviewer and admin credentials cannot be changed
+    assert client.post(
+        "/api/auth/change-password",
+        json={"current_password": "ReviewerPass123!", "new_password": "NewRevPassword99!"},
+        headers={"Authorization": f"Bearer {rev_tok}"},
+    ).status_code == 403
+    assert client.post(
+        "/api/auth/change-password",
+        json={"current_password": "AdminPass123!", "new_password": "NewAdmPassword99!"},
+        headers={"Authorization": f"Bearer {adm_tok}"},
     ).status_code == 403
 
     # Logout revokes token
@@ -105,7 +163,7 @@ def test_user_review_tracking_privacy_and_reviewer_workflow(test_client):
         "/api/auth/register",
         json={"name": "User Beta", "email": "beta@example.com", "password": "BetaPass123!"},
     ).json()["access_token"]
-    rev_tok = _login(client, "rev@example.com", "RevPass123!", portal="REVIEWER").json()["access_token"]
+    rev_tok = _login(client, "reviewer@confiroute.org", "ReviewerPass123!", portal="REVIEWER").json()["access_token"]
 
     u1_hdr = {"Authorization": f"Bearer {u1_tok}"}
     u2_hdr = {"Authorization": f"Bearer {u2_tok}"}
@@ -206,18 +264,37 @@ def test_user_review_tracking_privacy_and_reviewer_workflow(test_client):
     assert hist["total"] >= 3
 
 
-def test_admin_user_provisioning_role_safety_password_reset_analytics_and_audit(test_client):
+def test_admin_user_restrictions_password_reset_analytics_and_audit(test_client):
     client, database = test_client
-    adm_tok = _login(client, "admin@example.com", "AdmPass123!", portal="ADMIN").json()["access_token"]
+    adm_tok = _login(client, "admin@confiroute.org", "AdminPass123!", portal="ADMIN").json()["access_token"]
     adm_hdr = {"Authorization": f"Bearer {adm_tok}"}
 
-    # 1. Fixed single-account protection: cannot demote/deactivate sole ADMIN or create extra REVIEWER/ADMIN
+    # 1. Fixed account & role-lock protections
     users = client.get("/api/admin/users", headers=adm_hdr).json()
-    admin_user = next(u for u in users if u["email"] == "admin@example.com")
+    admin_user = next(u for u in users if u["email"] == "admin@confiroute.org")
+    reviewer_user = next(u for u in users if u["email"] == "reviewer@confiroute.org")
+    student_user = next(u for u in users if u["email"] == "student@confiroute.org")
+
     assert (
         client.patch(
             f"/api/admin/users/{admin_user['id']}/role",
             json={"role": "USER"},
+            headers=adm_hdr,
+        ).status_code
+        == 400
+    )
+    assert (
+        client.patch(
+            f"/api/admin/users/{student_user['id']}/role",
+            json={"role": "ADMIN"},
+            headers=adm_hdr,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.patch(
+            f"/api/admin/users/{student_user['id']}/role",
+            json={"role": "REVIEWER"},
             headers=adm_hdr,
         ).status_code
         == 403
@@ -231,45 +308,44 @@ def test_admin_user_provisioning_role_safety_password_reset_analytics_and_audit(
         == 400
     )
     assert (
-        client.post(
-            "/api/admin/users",
-            json={"name": "Extra Reviewer", "email": "extra.rev@hospital.org", "role": "REVIEWER"},
+        client.patch(
+            f"/api/admin/users/{reviewer_user['id']}/status",
+            json={"is_active": False},
             headers=adm_hdr,
         ).status_code
         == 403
     )
     assert (
-        client.post(
-            "/api/admin/users",
-            json={"name": "Extra Admin", "email": "extra.adm@hospital.org", "role": "ADMIN"},
-            headers=adm_hdr,
-        ).status_code
+        client.post(f"/api/admin/users/{admin_user['id']}/reset-password", json={}, headers=adm_hdr).status_code
+        == 403
+    )
+    assert (
+        client.post(f"/api/admin/users/{reviewer_user['id']}/reset-password", json={}, headers=adm_hdr).status_code
         == 403
     )
 
-    # 2. Admin creates a standard USER account with one-time reset token (no plaintext password in response)
+    # 2. Admin cannot create additional REVIEWER or ADMIN accounts
+    for forbidden_role in ("REVIEWER", "ADMIN"):
+        blocked = client.post(
+            "/api/admin/users",
+            json={"name": "Extra Staff", "email": f"extra_{forbidden_role.lower()}@example.com", "role": forbidden_role},
+            headers=adm_hdr,
+        )
+        assert blocked.status_code == 403
+
+    # 3. Admin creates a standard USER account with one-time reset token (no plaintext password in response)
     created_user = client.post(
         "/api/admin/users",
-        json={"name": "Dr. Kavita Rao", "email": "kavita@hospital.org", "role": "USER"},
+        json={"name": "Kavita Student", "email": "kavita@example.com", "role": "USER"},
         headers=adm_hdr,
     )
     assert created_user.status_code == 201
-    cr_data = created_user.json()
-    assert cr_data["user"]["role"] == "USER"
-    assert "password" not in cr_data
-    assert "password_hash" not in cr_data["user"]
-    reset_tok = cr_data["reset_token"]
+    cu_data = created_user.json()
+    assert cu_data["user"]["role"] == "USER"
+    assert "password" not in cu_data
+    assert "password_hash" not in cu_data["user"]
+    reset_tok = cu_data["reset_token"]
     assert reset_tok and len(reset_tok) >= 20
-
-    # Role promotion of USER to REVIEWER or ADMIN is blocked
-    assert (
-        client.patch(
-            f"/api/admin/users/{cr_data['user']['id']}/role",
-            json={"role": "REVIEWER"},
-            headers=adm_hdr,
-        ).status_code
-        == 403
-    )
 
     # Complete password setup via /api/auth/reset-password/confirm
     confirm = client.post(
@@ -286,11 +362,10 @@ def test_admin_user_provisioning_role_safety_password_reset_analytics_and_audit(
         == 400
     )
 
-    # New user logs into User Portal and changes password (cannot enter Reviewer Portal)
-    assert _login(client, "kavita@hospital.org", "KavitaStrong99!", portal="REVIEWER").status_code == 403
-    usr_login = _login(client, "kavita@hospital.org", "KavitaStrong99!", portal="USER")
-    assert usr_login.status_code == 200
-    k_tok = usr_login.json()["access_token"]
+    # New USER logs into User Portal and changes password
+    u_login = _login(client, "kavita@example.com", "KavitaStrong99!", portal="USER")
+    assert u_login.status_code == 200
+    k_tok = u_login.json()["access_token"]
     assert (
         client.post(
             "/api/auth/change-password",
@@ -299,30 +374,31 @@ def test_admin_user_provisioning_role_safety_password_reset_analytics_and_audit(
         ).status_code
         == 200
     )
-    assert _login(client, "kavita@hospital.org", "KavitaRotated88!", portal="USER").status_code == 200
+    assert _login(client, "kavita@example.com", "KavitaRotated88!", portal="USER").status_code == 200
 
-    # 3. Admin deactivates user -> login blocked
-    k_id = cr_data["user"]["id"]
+    # 4. Admin deactivates standard USER -> login blocked; reactivates -> allowed
+    k_id = cu_data["user"]["id"]
     deact = client.patch(f"/api/admin/users/{k_id}/status", json={"is_active": False}, headers=adm_hdr)
     assert deact.status_code == 200
     assert deact.json()["is_active"] is False
-    assert _login(client, "kavita@hospital.org", "KavitaRotated88!", portal="USER").status_code == 403
+    assert _login(client, "kavita@example.com", "KavitaRotated88!", portal="USER").status_code == 403
 
-    # Reactivate & reset password via admin
     assert client.patch(f"/api/admin/users/{k_id}/status", json={"is_active": True}, headers=adm_hdr).status_code == 200
     rst = client.post(f"/api/admin/users/{k_id}/reset-password", json={}, headers=adm_hdr)
     assert rst.status_code == 200 and rst.json()["reset_token"]
 
-    # 4. Admin search directory, reviewer analytics, system analytics, audit logs
+    # 5. Admin search directory, reviewer analytics, system analytics, audit logs
     directory = client.get("/api/admin/users/directory?search=kavita", headers=adm_hdr).json()
     assert directory["total"] == 1
-    assert directory["items"][0]["email"] == "kavita@hospital.org"
+    assert directory["items"][0]["email"] == "kavita@example.com"
 
     reviewers = client.get("/api/admin/reviewers", headers=adm_hdr).json()
     assert reviewers["summary"]["total_reviewers"] == 1
 
     analytics = client.get("/api/admin/analytics", headers=adm_hdr).json()
-    assert analytics["users"]["total"] >= 3
+    assert analytics["users"]["by_role"]["ADMIN"] == 1
+    assert analytics["users"]["by_role"]["REVIEWER"] == 1
+    assert analytics["users"]["total"] >= 4
     assert "daily_usage" in analytics and "monthly_usage" in analytics
 
     logs = client.get("/api/admin/audit-logs?action=admin.", headers=adm_hdr).json()
@@ -331,89 +407,97 @@ def test_admin_user_provisioning_role_safety_password_reset_analytics_and_audit(
         assert db.query(AuditLog).filter(AuditLog.action == "admin.create_user").count() >= 1
 
 
-def test_production_provisioning_script_rejects_dev_passwords(tmp_path, monkeypatch):
-    from scripts import provision_accounts
-
-    with pytest.raises(ValueError):
-        provision_accounts._validate_prod_password("password123!", "ADMIN")
-    with pytest.raises(ValueError):
-        provision_accounts._validate_prod_password("short1!", "ADMIN")
-    # Generated password passes all production complexity rules
-    gen_pw = provision_accounts.generate_strong_password()
-    provision_accounts._validate_prod_password(gen_pw, "ADMIN")
-
-
-def test_startup_provisioning_from_env_vars_and_idempotency(test_client, monkeypatch):
-    client, database = test_client
+def test_fixed_startup_seeding_idempotency_and_legacy_demotion(test_client, monkeypatch):
+    _, database = test_client
     from backend.app.config import get_settings
-    from backend.app.security.passwords import verify_password
+    from backend.app.security.passwords import hash_password, verify_password
     from backend.app.services.provisioning_service import provision_initial_accounts
 
+    # Even in production with unrelated env vars, only the exact 3 fixed accounts are seeded
     monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.setenv("ADMIN_EMAIL", "prod.admin@confiroute.org")
+    monkeypatch.setenv("ADMIN_EMAIL", "other.admin@confiroute.org")
     monkeypatch.setenv("ADMIN_PASSWORD", "ProdAdminStrong!99")
-    monkeypatch.setenv("REVIEWER_EMAIL", "prod.reviewer@confiroute.org")
+    monkeypatch.setenv("REVIEWER_EMAIL", "other.reviewer@confiroute.org")
     monkeypatch.setenv("REVIEWER_PASSWORD", "ProdRevStrong!99")
     get_settings.cache_clear()
 
-    res1 = provision_initial_accounts()
-    assert res1 == {"admin": "prod.admin@confiroute.org", "reviewer": "prod.reviewer@confiroute.org"}
+    with database.SessionLocal() as db:
+        # Existing registered USER + legacy non-fixed ADMIN row
+        db.add(
+            User(
+                name="Existing Registered Student",
+                email="existing.student@example.com",
+                password_hash=hash_password("ExistingPass123!"),
+                role="USER",
+                is_active=True,
+            )
+        )
+        db.add(
+            User(
+                name="Legacy Admin",
+                email="legacy.admin@example.com",
+                password_hash=hash_password("LegacyPass123!"),
+                role="ADMIN",
+                is_active=True,
+            )
+        )
+        db.commit()
 
-    # Repeatable across restarts without creating duplicates, and demotes extra privileged accounts
+        hashes_before = {
+            u.email: u.password_hash
+            for u in db.query(User).filter(
+                User.email.in_(
+                    ["student@confiroute.org", "reviewer@confiroute.org", "admin@confiroute.org", "existing.student@example.com"]
+                )
+            )
+        }
+
+    res1 = provision_initial_accounts()
     res2 = provision_initial_accounts()
+    assert res1 == {
+        "user": "student@confiroute.org",
+        "reviewer": "reviewer@confiroute.org",
+        "admin": "admin@confiroute.org",
+    }
     assert res2 == res1
 
     with database.SessionLocal() as db:
-        all_admins = db.query(User).filter(User.role == "ADMIN").all()
-        all_revs = db.query(User).filter(User.role == "REVIEWER").all()
-        assert len(all_admins) == 1 and all_admins[0].email == "prod.admin@confiroute.org"
-        assert len(all_revs) == 1 and all_revs[0].email == "prod.reviewer@confiroute.org"
-        assert all_admins[0].password_hash.startswith("$argon2")
-        assert verify_password("ProdAdminStrong!99", all_admins[0].password_hash)
-        assert all_revs[0].password_hash.startswith("$argon2")
-        assert verify_password("ProdRevStrong!99", all_revs[0].password_hash)
+        admins = db.query(User).filter(User.role == "ADMIN").all()
+        revs = db.query(User).filter(User.role == "REVIEWER").all()
+        assert len(admins) == 1 and admins[0].email == "admin@confiroute.org"
+        assert len(revs) == 1 and revs[0].email == "reviewer@confiroute.org"
 
-    # Verify login works only on respective portals and RBAC holds
-    assert _login(client, "prod.reviewer@confiroute.org", "ProdRevStrong!99", portal="REVIEWER").status_code == 200
-    assert _login(client, "prod.reviewer@confiroute.org", "ProdRevStrong!99", portal="ADMIN").status_code == 403
-    assert _login(client, "prod.reviewer@confiroute.org", "WrongPassword!", portal="REVIEWER").status_code == 401
-    assert _login(client, "prod.admin@confiroute.org", "ProdAdminStrong!99", portal="ADMIN").status_code == 200
-    assert _login(client, "prod.admin@confiroute.org", "ProdAdminStrong!99", portal="REVIEWER").status_code == 403
+        stu = db.query(User).filter(User.email == "student@confiroute.org").first()
+        assert stu is not None and stu.role == "USER"
 
-    # Updating password safely updates existing account without duplicates
-    monkeypatch.setenv("ADMIN_PASSWORD", "ProdAdminUpdated!77")
-    get_settings.cache_clear()
-    provision_initial_accounts()
-    assert _login(client, "prod.admin@confiroute.org", "ProdAdminUpdated!77", portal="ADMIN").status_code == 200
+        # Argon2 hashes used, and existing hashes are preserved without unnecessary overwrites
+        for u in (stu, revs[0], admins[0]):
+            assert u.password_hash.startswith("$argon2")
+            assert u.password_hash == hashes_before[u.email]
 
-    # Weak password rejected
-    monkeypatch.setenv("ADMIN_EMAIL", "weak.admin@confiroute.org")
-    monkeypatch.setenv("ADMIN_PASSWORD", "password")
-    get_settings.cache_clear()
-    with pytest.raises(ValueError):
-        provision_initial_accounts()
+        assert verify_password("StudentPass123!", stu.password_hash)
+        assert verify_password("ReviewerPass123!", revs[0].password_hash)
+        assert verify_password("AdminPass123!", admins[0].password_hash)
+
+        # Existing registered user preserved untouched; legacy extra admin safely demoted to USER without deletion
+        existing_u = db.query(User).filter(User.email == "existing.student@example.com").first()
+        assert existing_u is not None and existing_u.role == "USER"
+        assert existing_u.password_hash == hashes_before["existing.student@example.com"]
+        assert verify_password("ExistingPass123!", existing_u.password_hash)
+
+        legacy_u = db.query(User).filter(User.email == "legacy.admin@example.com").first()
+        assert legacy_u is not None and legacy_u.role == "USER"
+        assert verify_password("LegacyPass123!", legacy_u.password_hash)
 
 
 def test_conversations_request_review_reviewer_isolation_and_admin_assignment(test_client):
     client, database = test_client
     from backend.app.models.case import ReviewAssignment
     from backend.app.models.user import User
-    from backend.app.security.passwords import hash_password
 
-    # Add second reviewer directly in DB to test multi-reviewer isolation & admin reassignment
     with database.SessionLocal() as db:
-        rev2 = User(
-            name="Second Reviewer",
-            email="rev2@example.com",
-            password_hash=hash_password("Rev2Strong!99"),
-            role="REVIEWER",
-            is_active=True,
-        )
-        db.add(rev2)
-        db.commit()
-        db.refresh(rev2)
-        rev2_id = rev2.id
-        rev1_id = db.query(User).filter(User.email == "rev@example.com").first().id
+        rev_id = db.query(User).filter(User.email == "reviewer@confiroute.org").first().id
+        adm_id = db.query(User).filter(User.email == "admin@confiroute.org").first().id
 
     # Weak password on registration rejected
     weak_reg = client.post(
@@ -430,14 +514,12 @@ def test_conversations_request_review_reviewer_isolation_and_admin_assignment(te
         "/api/auth/register",
         json={"name": "Conv User 2", "email": "conv2@example.com", "password": "ConvUser2!"},
     ).json()["access_token"]
-    rev1_tok = _login(client, "rev@example.com", "RevPass123!", portal="REVIEWER").json()["access_token"]
-    rev2_tok = _login(client, "rev2@example.com", "Rev2Strong!99", portal="REVIEWER").json()["access_token"]
-    adm_tok = _login(client, "admin@example.com", "AdmPass123!", portal="ADMIN").json()["access_token"]
+    rev_tok = _login(client, "reviewer@confiroute.org", "ReviewerPass123!", portal="REVIEWER").json()["access_token"]
+    adm_tok = _login(client, "admin@confiroute.org", "AdminPass123!", portal="ADMIN").json()["access_token"]
 
     u1_hdr = {"Authorization": f"Bearer {u1_tok}"}
     u2_hdr = {"Authorization": f"Bearer {u2_tok}"}
-    r1_hdr = {"Authorization": f"Bearer {rev1_tok}"}
-    r2_hdr = {"Authorization": f"Bearer {rev2_tok}"}
+    r_hdr = {"Authorization": f"Bearer {rev_tok}"}
     a_hdr = {"Authorization": f"Bearer {adm_tok}"}
 
     # Turn 1 creates a persisted conversation
@@ -487,22 +569,13 @@ def test_conversations_request_review_reviewer_isolation_and_admin_assignment(te
     assert req_rev.json()["status"] == "pending"
     assert client.post(f"/api/cases/{c1_data['id']}/request-review", headers=u1_hdr).status_code == 409
 
-    # Reviewer 1 claims case -> Reviewer 2 cannot claim, release, or submit review on it
-    assert client.post(f"/api/review/{c1_data['id']}/claim", headers=r1_hdr).status_code == 200
-    assert client.post(f"/api/review/{c1_data['id']}/claim", headers=r2_hdr).status_code == 409
-    assert client.post(f"/api/review/{c1_data['id']}/release", headers=r2_hdr).status_code == 403
-    assert (
-        client.post(
-            f"/api/review/{c1_data['id']}",
-            json={"decision": "approve", "note": "Attempt hijack"},
-            headers=r2_hdr,
-        ).status_code
-        == 409
-    )
+    # Reviewer claims case; standard USER cannot claim/release/review
+    assert client.post(f"/api/review/{c1_data['id']}/claim", headers=u2_hdr).status_code == 403
+    assert client.post(f"/api/review/{c1_data['id']}/claim", headers=r_hdr).status_code == 200
 
-    # Admin views all cases & reassigns case from Reviewer 1 to Reviewer 2
+    # Admin views all cases & reassigns case from Reviewer to Admin
     assert client.get("/api/admin/cases", headers=u1_hdr).status_code == 403
-    assert client.get("/api/admin/cases", headers=r1_hdr).status_code == 403
+    assert client.get("/api/admin/cases", headers=r_hdr).status_code == 403
     all_cases = client.get("/api/admin/cases", headers=a_hdr)
     assert all_cases.status_code == 200
     assert all_cases.json()["total"] >= 2
@@ -510,42 +583,42 @@ def test_conversations_request_review_reviewer_isolation_and_admin_assignment(te
     assert (
         client.post(
             f"/api/admin/cases/{c1_data['id']}/assign",
-            json={"reviewer_id": rev2_id},
-            headers=r1_hdr,
+            json={"reviewer_id": adm_id},
+            headers=r_hdr,
         ).status_code
         == 403
     )
     reassigned = client.post(
         f"/api/admin/cases/{c1_data['id']}/assign",
-        json={"reviewer_id": rev2_id, "note": "Reassigned to specialist"},
+        json={"reviewer_id": adm_id, "note": "Escalated to clinical admin"},
         headers=a_hdr,
     )
     assert reassigned.status_code == 200
-    assert reassigned.json()["claimed_by"] == "Second Reviewer"
-    assert reassigned.json()["assigned_by"] == "Test Admin"
+    assert reassigned.json()["claimed_by"] == "ConfiRoute Administrator"
+    assert reassigned.json()["assigned_by"] == "ConfiRoute Administrator"
 
-    # Now Reviewer 2 can approve, and Reviewer 1 cannot
+    # Now fixed Reviewer cannot override Admin claim (409), and Admin approves
     assert (
         client.post(
             f"/api/review/{c1_data['id']}",
-            json={"decision": "approve", "note": "Old reviewer"},
-            headers=r1_hdr,
+            json={"decision": "approve", "note": "Previous reviewer"},
+            headers=r_hdr,
         ).status_code
         == 409
     )
     done = client.post(
         f"/api/review/{c1_data['id']}",
-        json={"decision": "approve", "note": "Verified by assigned reviewer 2"},
-        headers=r2_hdr,
+        json={"decision": "approve", "note": "Verified by administrator"},
+        headers=a_hdr,
     )
     assert done.status_code == 200 and done.json()["status"] == "resolved"
 
     # Verify ReviewAssignment history persisted and ReviewStats includes total_received
-    stats = client.get("/api/review/stats", headers=r2_hdr).json()
+    stats = client.get("/api/review/stats", headers=r_hdr).json()
     assert stats["total_received"] >= 1
     with database.SessionLocal() as db:
         assigns = db.query(ReviewAssignment).filter(ReviewAssignment.case_id == c1_data["id"]).all()
         assert len(assigns) >= 2
-        assert any(a.assignment_type == "admin_reassign" and a.reviewer_id == rev2_id for a in assigns)
-        assert any(a.assignment_type == "claim" and a.reviewer_id == rev1_id for a in assigns)
+        assert any(a.assignment_type == "admin_reassign" and a.reviewer_id == adm_id for a in assigns)
+        assert any(a.assignment_type == "claim" and a.reviewer_id == rev_id for a in assigns)
 

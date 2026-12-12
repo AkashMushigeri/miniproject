@@ -9,7 +9,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from backend.app.config import get_settings
+from backend.app.config import FIXED_ADMIN_EMAIL, FIXED_REVIEWER_EMAIL, get_settings
 from backend.app.database import get_db
 from backend.app.models.user import RevokedToken, User
 
@@ -94,7 +94,19 @@ def require_roles(*allowed_roles: str) -> Callable[[User], User]:
     allowed = {r.upper() for r in allowed_roles}
 
     def _checker(current_user: User = Depends(get_current_user)) -> User:
-        if current_user.role.upper() not in allowed:
+        role_upper = (current_user.role or "").upper()
+        email_norm = (current_user.email or "").strip().lower()
+        if role_upper == "ADMIN" and email_norm != FIXED_ADMIN_EMAIL:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Administrator access is restricted to the fixed system administrator account.",
+            )
+        if role_upper == "REVIEWER" and email_norm != FIXED_REVIEWER_EMAIL:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Reviewer access is restricted to the fixed clinical reviewer account.",
+            )
+        if role_upper not in allowed:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You do not have permission to perform this action.",

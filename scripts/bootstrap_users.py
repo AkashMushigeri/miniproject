@@ -1,10 +1,9 @@
-"""Bootstrap initial database schema, fixed ADMIN/REVIEWER from env vars, and record model runs."""
+"""Bootstrap initial database schema, fixed ConfiRoute accounts, and model runs."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
-import os
 from pathlib import Path
 import sys
 
@@ -39,22 +38,10 @@ def record_latest_model_run(db) -> None:
 
 
 def main() -> None:
-    settings = get_settings()
     init_db()
-
-    admin_email = (os.getenv("ADMIN_EMAIL") or settings.ADMIN_EMAIL or "").strip()
-    admin_pw = (os.getenv("ADMIN_PASSWORD") or settings.ADMIN_PASSWORD or "").strip()
-    rev_email = (os.getenv("REVIEWER_EMAIL") or settings.REVIEWER_EMAIL or "").strip()
-    rev_pw = (os.getenv("REVIEWER_PASSWORD") or settings.REVIEWER_PASSWORD or "").strip()
-
-    if not (admin_email and admin_pw and rev_email and rev_pw):
-        raise SystemExit(
-            "[bootstrap] ADMIN_EMAIL, ADMIN_PASSWORD, REVIEWER_EMAIL, and REVIEWER_PASSWORD "
-            "must be set in .env or environment variables."
-        )
-
     summary = provision_initial_accounts()
-    print(f"[bootstrap] Fixed privileged accounts synced: {summary}")
+    for role, email in summary.items():
+        print(f"[bootstrap] Seeded fixed {role.upper()} account: {email}")
 
     db = SessionLocal()
     try:

@@ -366,18 +366,20 @@ export default function Sidebar(props: SidebarProps) {
           {user.email}
         </div>
         <div className="mt-2.5 flex flex-col gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              setMobileOpen(false);
-              onOpenChangePassword();
-            }}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-[8px] px-3 text-[12px] font-semibold"
-            style={{ background: "#123247", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 36 }}
-          >
-            <KeyRound size={13} aria-hidden="true" />
-            Change password
-          </button>
+          {role === "USER" && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                onOpenChangePassword();
+              }}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-[8px] px-3 text-[12px] font-semibold"
+              style={{ background: "#123247", color: "#EAF2F6", border: "1px solid #2A4E66", minHeight: 36 }}
+            >
+              <KeyRound size={13} aria-hidden="true" />
+              Change password
+            </button>
+          )}
           <button
             type="button"
             onClick={onLogout}
